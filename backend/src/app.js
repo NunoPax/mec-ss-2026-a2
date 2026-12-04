@@ -135,6 +135,39 @@ function createApp({
     }
   );
 
+  app.post(
+    "/api/vulnerable/auth/login",
+    validateBody(loginSchema),
+    async (req, res, next) => {
+      try {
+        const query = `SELECT username, password
+                       FROM users
+                       WHERE username = '${req.body.username}'
+                         AND password = '${req.body.password}'`;
+        const result = await db.query(query);
+        const user = result.rows[0];
+
+        if (!user) {
+          next(new AppError(401, "Invalid username or password"));
+          return;
+        }
+
+        await regenerateSession(req);
+        req.session.user = { username: user.username };
+        await saveSession(req);
+        res.json({
+          username: user.username,
+          challenge: {
+            id: "V-01",
+            solved: user.username !== req.body.username || user.password !== req.body.password,
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
   app.get("/api/auth/me", requireAuth, (req, res) => {
     res.json(req.session.user);
   });
