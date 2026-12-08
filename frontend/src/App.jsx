@@ -34,6 +34,10 @@ import { login as loginUser, logoutSession, restoreSession } from "./store/authS
 import { fetchBookOptions, searchBooks } from "./store/booksSlice";
 import { createMessage, fetchMessages } from "./store/messagesSlice";
 import {
+  createVulnerableMessage,
+  fetchVulnerableMessages,
+} from "./store/vulnerableMessagesSlice";
+import {
   markSecurityChallengeUsed,
   readSecurityProgress,
   securityChallenges,
@@ -114,9 +118,9 @@ function VulnerableLoginPage() {
       return;
     }
 
-    if (data.challenge?.solved) {
-      markSecurityChallengeUsed(data.challenge.id);
-    }
+    data.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+      markSecurityChallengeUsed(challenge.id);
+    });
 
     await dispatch(restoreSession());
     setSuccess(`Signed in as ${data.username}`);
@@ -172,6 +176,7 @@ function AppHeader() {
   const location = useLocation();
   const currentPage = {
     "/messages": "Messages",
+    "/vulnerable/messages": "Vulnerable Messages",
     "/books": "Books",
     "/security": "Security",
   }[location.pathname];
@@ -296,6 +301,82 @@ function MessagesPage() {
             <Box key={item.message_id}>
               <ListItem alignItems="flex-start">
                 <ListItemText primary={item.message} secondary={item.author} />
+              </ListItem>
+              <Divider />
+            </Box>
+          ))}
+        </List>
+      )}
+    </Container>
+  );
+}
+
+function VulnerableMessagesPage() {
+  const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
+  const { items, status, submitStatus, error } = useSelector(
+    (state) => state.vulnerableMessages
+  );
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    window.__magnifiqueMarkV02 = () => markSecurityChallengeUsed("V-02");
+
+    return () => {
+      delete window.__magnifiqueMarkV02;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      dispatch(fetchVulnerableMessages());
+    }
+  }, [dispatch, user]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const result = await dispatch(createVulnerableMessage(message));
+
+    if (createVulnerableMessage.fulfilled.match(result)) {
+      setMessage("");
+    }
+  }
+
+  return (
+    <Container maxWidth="sm" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Vulnerable messages
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Exercise V-02: stored cross-site scripting.
+      </Alert>
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="Message"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          inputProps={{ maxLength: 256 }}
+          helperText={`${message.length}/256`}
+          multiline
+          rows={4}
+          required
+        />
+        <Button type="submit" variant="contained" disabled={submitStatus === "loading"}>
+          {submitStatus === "loading" ? <CircularProgress size={24} color="inherit" /> : "Post message"}
+        </Button>
+      </Box>
+      {status === "loading" ? (
+        <CircularProgress />
+      ) : (
+        <List>
+          {items.map((item) => (
+            <Box key={item.message_id}>
+              <ListItem alignItems="flex-start">
+                <ListItemText
+                  primary={<Box component="span" dangerouslySetInnerHTML={{ __html: item.message }} />}
+                  secondary={item.author}
+                />
               </ListItem>
               <Divider />
             </Box>
@@ -473,6 +554,7 @@ function App() {
       <Route element={<ProtectedLayout />}>
         <Route path="/home" element={<HomePage />} />
         <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
         <Route path="/books" element={<BooksPage />} />
         <Route path="/security" element={<SecurityPage />} />
       </Route>

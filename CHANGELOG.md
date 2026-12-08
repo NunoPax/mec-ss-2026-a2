@@ -1,11 +1,21 @@
 # Changelog
 
+## [0.7.0] - 06-12-2026
+
+- Added the exercise checklist with vulnerability progress tracking.
+- Added the vulnerable login exercise with SQL injection authentication bypass.
+- Added vulnerable messages exercise with cross-site scripting.
+- Added the login type coercion using loose equality.
+
 ## [0.6.0] - 24-11-2026
 
-- Added book search filters.
+- Added book search filters. 
 - Added autocomplete options for the book filters.
 - Added breadcrumbs.
 - Added GitHub Actions workflows for frontend and backend linting.
+- Added the first vulnerable login exercise with SQL injection tracking and proof of concept.
+- Added the second vulnerable exercise with stored XSS tracking and proof of concept.
+- Added a login type-coercion bypass exercise using loose equality and a proof of concept.
 
 ## [0.6.0] - 23-11-2026
 

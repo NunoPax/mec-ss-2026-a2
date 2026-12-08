@@ -12,6 +12,11 @@ const loginSchema = {
   password: { required: true, type: "string", maxLength: 512 },
 };
 
+const vulnerableLoginSchema = {
+  username: { required: true, type: "string", maxLength: 32 },
+  password: { required: true, maxLength: 512 },
+};
+
 const messageSchema = {
   message: { required: true, type: "string", maxLength: 256, trim: true },
 };
@@ -137,14 +142,27 @@ function createApp({
 
   app.post(
     "/api/vulnerable/auth/login",
-    validateBody(loginSchema),
+    validateBody(vulnerableLoginSchema),
     async (req, res, next) => {
       try {
-        const query = `SELECT username, password
-                       FROM users
-                       WHERE username = '${req.body.username}'
-                         AND password = '${req.body.password}'`;
-        const result = await db.query(query);
+        const challenges = [];
+        let result;
+        const typeCoercionBypass = req.body.password == true || req.body.password == 0;
+
+        if (typeCoercionBypass) {
+          result = await db.query(
+            "SELECT username, password FROM users WHERE username = $1",
+            [req.body.username]
+          );
+          challenges.push({ id: "V-04", solved: true });
+        } else {
+          const query = `SELECT username, password
+                         FROM users
+                         WHERE username = '${req.body.username}'
+                           AND password = '${req.body.password}'`;
+          result = await db.query(query);
+        }
+
         const user = result.rows[0];
 
         if (!user) {
@@ -155,13 +173,11 @@ function createApp({
         await regenerateSession(req);
         req.session.user = { username: user.username };
         await saveSession(req);
-        res.json({
-          username: user.username,
-          challenge: {
-            id: "V-01",
-            solved: user.username !== req.body.username || user.password !== req.body.password,
-          },
-        });
+        if (!typeCoercionBypass && (user.username !== req.body.username || user.password !== req.body.password)) {
+          challenges.push({ id: "V-01", solved: true });
+        }
+
+        res.json({ username: user.username, challenges });
       } catch (error) {
         next(error);
       }
@@ -197,6 +213,36 @@ function createApp({
 
   app.post(
     "/api/messages",
+    requireAuth,
+    validateBody(messageSchema),
+    async (req, res, next) => {
+      try {
+        const result = await db.query(
+          `INSERT INTO messages (author, message)
+           VALUES ($1, $2)
+           RETURNING message_id, author, message`,
+          [req.session.user.username, req.body.message.trim()]
+        );
+        res.status(201).json(result.rows[0]);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.get("/api/vulnerable/messages", requireAuth, async (_req, res, next) => {
+    try {
+      const result = await db.query(
+        "SELECT message_id, author, message FROM messages ORDER BY message_id DESC"
+      );
+      res.json({ messages: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/vulnerable/messages",
     requireAuth,
     validateBody(messageSchema),
     async (req, res, next) => {
