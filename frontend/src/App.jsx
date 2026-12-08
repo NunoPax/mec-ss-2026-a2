@@ -15,9 +15,12 @@ import {
   Box,
   Button,
   Breadcrumbs,
+  Checkbox,
+  Chip,
   CircularProgress,
   Container,
   Divider,
+  FormControlLabel,
   Link,
   List,
   ListItem,
@@ -30,6 +33,16 @@ import { useDispatch, useSelector } from "react-redux";
 import { login as loginUser, logoutSession, restoreSession } from "./store/authSlice";
 import { fetchBookOptions, searchBooks } from "./store/booksSlice";
 import { createMessage, fetchMessages } from "./store/messagesSlice";
+import {
+  createVulnerableMessage,
+  fetchVulnerableMessages,
+} from "./store/vulnerableMessagesSlice";
+import {
+  markSecurityChallengeUsed,
+  readSecurityProgress,
+  securityChallenges,
+  securityProgressKey,
+} from "./securityChallenges";
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -79,13 +92,93 @@ function LoginPage() {
   );
 }
 
+function VulnerableLoginPage() {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+
+    const response = await fetch("/api/vulnerable/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await response.json();
+
+    if (!response.ok) {
+      setError(data.error?.message || "Invalid username or password");
+      return;
+    }
+
+    data.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+      markSecurityChallengeUsed(challenge.id);
+    });
+
+    await dispatch(restoreSession());
+    setSuccess(`Signed in as ${data.username}`);
+  }
+
+  return (
+    <Container maxWidth="xs">
+      <Box component="form" onSubmit={handleSubmit} sx={{ mt: 8, display: "grid", gap: 2 }}>
+        <Typography component="h1" variant="h4" gutterBottom>
+          Vulnerable sign in
+        </Typography>
+        <Typography color="text.secondary">
+          Exercise V-01: SQL injection authentication bypass.
+        </Typography>
+        {error && <Alert severity="error">{error}</Alert>}
+        {success && <Alert severity="success">{success}</Alert>}
+        <TextField
+          label="Username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          autoComplete="username"
+          required
+          fullWidth
+        />
+        <TextField
+          label="Password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          required
+          fullWidth
+        />
+        <Button type="submit" variant="contained">
+          Sign in
+        </Button>
+        {success && (
+          <Button onClick={() => navigate("/home")} variant="outlined">
+            Continue to app
+          </Button>
+        )}
+        <Button onClick={() => navigate("/security")} variant="text">
+          Back to security exercises
+        </Button>
+      </Box>
+    </Container>
+  );
+}
+
 function AppHeader() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const currentPage = {
     "/messages": "Messages",
+    "/vulnerable/messages": "Vulnerable Messages",
     "/books": "Books",
+    "/security": "Security",
   }[location.pathname];
 
   async function handleLogout() {
@@ -151,6 +244,9 @@ function HomePage() {
       <Button onClick={() => navigate("/books")} variant="contained" sx={{ mr: 2 }}>
         Books
       </Button>
+      <Button onClick={() => navigate("/security")} variant="contained">
+        Security
+      </Button>
     </Container>
   );
 }
@@ -205,6 +301,82 @@ function MessagesPage() {
             <Box key={item.message_id}>
               <ListItem alignItems="flex-start">
                 <ListItemText primary={item.message} secondary={item.author} />
+              </ListItem>
+              <Divider />
+            </Box>
+          ))}
+        </List>
+      )}
+    </Container>
+  );
+}
+
+function VulnerableMessagesPage() {
+  const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
+  const { items, status, submitStatus, error } = useSelector(
+    (state) => state.vulnerableMessages
+  );
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    window.__magnifiqueMarkV02 = () => markSecurityChallengeUsed("V-02");
+
+    return () => {
+      delete window.__magnifiqueMarkV02;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      dispatch(fetchVulnerableMessages());
+    }
+  }, [dispatch, user]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const result = await dispatch(createVulnerableMessage(message));
+
+    if (createVulnerableMessage.fulfilled.match(result)) {
+      setMessage("");
+    }
+  }
+
+  return (
+    <Container maxWidth="sm" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Vulnerable messages
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Exercise V-02: stored cross-site scripting.
+      </Alert>
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="Message"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          inputProps={{ maxLength: 256 }}
+          helperText={`${message.length}/256`}
+          multiline
+          rows={4}
+          required
+        />
+        <Button type="submit" variant="contained" disabled={submitStatus === "loading"}>
+          {submitStatus === "loading" ? <CircularProgress size={24} color="inherit" /> : "Post message"}
+        </Button>
+      </Box>
+      {status === "loading" ? (
+        <CircularProgress />
+      ) : (
+        <List>
+          {items.map((item) => (
+            <Box key={item.message_id}>
+              <ListItem alignItems="flex-start">
+                <ListItemText
+                  primary={<Box component="span" dangerouslySetInnerHTML={{ __html: item.message }} />}
+                  secondary={item.author}
+                />
               </ListItem>
               <Divider />
             </Box>
@@ -301,6 +473,72 @@ function BooksPage() {
   );
 }
 
+function SecurityPage() {
+  const [usedChallenges, setUsedChallenges] = useState(readSecurityProgress);
+  const completedCount = securityChallenges.filter((challenge) => usedChallenges[challenge.id]).length;
+
+  useEffect(() => {
+    window.localStorage.setItem(securityProgressKey, JSON.stringify(usedChallenges));
+  }, [usedChallenges]);
+
+  function handleChallengeToggle(challengeId) {
+    setUsedChallenges((current) => ({
+      ...current,
+      [challengeId]: !current[challengeId],
+    }));
+  }
+
+  return (
+    <Container maxWidth="md" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Security exercises
+      </Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>
+        {completedCount} of {securityChallenges.length} vulnerabilities used
+      </Typography>
+      <List>
+        {securityChallenges.map((challenge) => {
+          const isUsed = Boolean(usedChallenges[challenge.id]);
+
+          return (
+            <Box key={challenge.id} sx={{ borderBottom: 1, borderColor: "divider", py: 2 }}>
+              <ListItem disableGutters>
+                <ListItemText
+                  primary={`${challenge.id} · ${challenge.title}`}
+                  secondary={
+                    <>
+                      <Box component="span" sx={{ display: "block" }}>
+                        {challenge.area} · {challenge.classification}
+                      </Box>
+                      <Box component="span" sx={{ display: "block", mt: 1 }}>
+                        {challenge.description}
+                      </Box>
+                    </>
+                  }
+                />
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={isUsed}
+                      onChange={() => handleChallengeToggle(challenge.id)}
+                    />
+                  }
+                  label={<Chip label={isUsed ? "Used" : "Planned"} color={isUsed ? "success" : "default"} />}
+                />
+              </ListItem>
+              {challenge.path && (
+                <Button component={RouterLink} to={challenge.path} size="small">
+                  Open exercise
+                </Button>
+              )}
+            </Box>
+          );
+        })}
+      </List>
+    </Container>
+  );
+}
+
 function App() {
   const dispatch = useDispatch();
 
@@ -312,10 +550,13 @@ function App() {
     <Routes>
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/vulnerable/login" element={<VulnerableLoginPage />} />
       <Route element={<ProtectedLayout />}>
         <Route path="/home" element={<HomePage />} />
         <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
         <Route path="/books" element={<BooksPage />} />
+        <Route path="/security" element={<SecurityPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
