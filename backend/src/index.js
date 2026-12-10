@@ -5,6 +5,7 @@ const { pool } = require("./db");
 const config = getConfig();
 const app = createApp({
   db: pool,
+  appVariant: config.appVariant,
   frontendOrigin: config.frontendOrigin,
   sessionSecret: config.sessionSecret,
   nodeEnv: config.nodeEnv,

@@ -30,11 +30,14 @@ import {
   Typography,
 } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
+import { isVulnerableVariant } from "./config";
 import { login as loginUser, logoutSession, restoreSession } from "./store/authSlice";
 import { fetchBookOptions, searchBooks } from "./store/booksSlice";
 import { createMessage, fetchMessages } from "./store/messagesSlice";
+import { searchVulnerableBooks } from "./store/vulnerableBooksSlice";
 import {
   createVulnerableMessage,
+  fetchVulnerableMessage,
   fetchVulnerableMessages,
 } from "./store/vulnerableMessagesSlice";
 import {
@@ -177,7 +180,9 @@ function AppHeader() {
   const currentPage = {
     "/messages": "Messages",
     "/vulnerable/messages": "Vulnerable Messages",
+    "/vulnerable/messages/idor": "Vulnerable Message Access",
     "/books": "Books",
+    "/vulnerable/books": "Vulnerable Books",
     "/security": "Security",
   }[location.pathname];
 
@@ -238,12 +243,25 @@ function HomePage() {
       <Typography component="h1" variant="h4" gutterBottom>
         Welcome, {user.username}
       </Typography>
-      <Button onClick={() => navigate("/messages")} variant="contained" sx={{ mr: 2 }}>
-        Messages
-      </Button>
-      <Button onClick={() => navigate("/books")} variant="contained" sx={{ mr: 2 }}>
-        Books
-      </Button>
+      {isVulnerableVariant ? (
+        <>
+          <Button onClick={() => navigate("/vulnerable/messages")} variant="contained" sx={{ mr: 2 }}>
+            Vulnerable messages
+          </Button>
+          <Button onClick={() => navigate("/vulnerable/books")} variant="contained" sx={{ mr: 2 }}>
+            Vulnerable books
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button onClick={() => navigate("/messages")} variant="contained" sx={{ mr: 2 }}>
+            Messages
+          </Button>
+          <Button onClick={() => navigate("/books")} variant="contained" sx={{ mr: 2 }}>
+            Books
+          </Button>
+        </>
+      )}
       <Button onClick={() => navigate("/security")} variant="contained">
         Security
       </Button>
@@ -387,6 +405,63 @@ function VulnerableMessagesPage() {
   );
 }
 
+function VulnerableMessageAccessPage() {
+  const dispatch = useDispatch();
+  const { accessedMessage, accessStatus, accessError } = useSelector(
+    (state) => state.vulnerableMessages
+  );
+  const [messageId, setMessageId] = useState("1");
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const result = await dispatch(fetchVulnerableMessage(messageId));
+
+    if (fetchVulnerableMessage.fulfilled.match(result)) {
+      result.payload.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+        markSecurityChallengeUsed(challenge.id);
+      });
+    }
+  }
+
+  return (
+    <Container maxWidth="sm" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Vulnerable message access
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Exercise V-05: insecure direct object reference.
+      </Alert>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>
+        Try message ID 1. The vulnerable endpoint does not check whether the message belongs to you.
+      </Typography>
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
+        {accessError && <Alert severity="error">{accessError}</Alert>}
+        <TextField
+          label="Message ID"
+          type="number"
+          value={messageId}
+          onChange={(event) => setMessageId(event.target.value)}
+          inputProps={{ min: 1, step: 1 }}
+          required
+        />
+        <Button type="submit" variant="contained" disabled={accessStatus === "loading"}>
+          {accessStatus === "loading" ? <CircularProgress size={24} color="inherit" /> : "Load message"}
+        </Button>
+      </Box>
+      {accessedMessage && (
+        <List>
+          <ListItem alignItems="flex-start">
+            <ListItemText
+              primary={accessedMessage.message}
+              secondary={`Message ${accessedMessage.message_id} · ${accessedMessage.author}`}
+            />
+          </ListItem>
+        </List>
+      )}
+    </Container>
+  );
+}
+
 function BooksPage() {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
@@ -415,6 +490,102 @@ function BooksPage() {
       <Typography component="h1" variant="h4" gutterBottom>
         Book search
       </Typography>
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <Autocomplete
+          freeSolo
+          options={options.titles}
+          inputValue={filters.title}
+          onInputChange={(_event, value) => setFilters((current) => ({ ...current, title: value }))}
+          renderInput={(params) => <TextField {...params} label="Title" />}
+        />
+        <Autocomplete
+          freeSolo
+          options={options.authors}
+          inputValue={filters.authors}
+          onInputChange={(_event, value) => setFilters((current) => ({ ...current, authors: value }))}
+          renderInput={(params) => <TextField {...params} label="Author" />}
+        />
+        <Autocomplete
+          freeSolo
+          options={options.categories}
+          inputValue={filters.category}
+          onInputChange={(_event, value) => setFilters((current) => ({ ...current, category: value }))}
+          renderInput={(params) => <TextField {...params} label="Category" />}
+        />
+        <Autocomplete
+          freeSolo
+          options={options.keywords}
+          inputValue={filters.keywords}
+          onInputChange={(_event, value) => setFilters((current) => ({ ...current, keywords: value }))}
+          renderInput={(params) => <TextField {...params} label="Keywords" />}
+        />
+        <Button type="submit" variant="contained" disabled={status === "loading"}>
+          {status === "loading" ? <CircularProgress size={24} color="inherit" /> : "Search"}
+        </Button>
+      </Box>
+      <Typography color="text.secondary" sx={{ mb: 2 }}>
+        {total} result{total === 1 ? "" : "s"}
+      </Typography>
+      {status === "loading" ? (
+        <CircularProgress />
+      ) : (
+        <List>
+          {items.map((book) => (
+            <Box key={book.book_id}>
+              <ListItem alignItems="flex-start">
+                <ListItemText
+                  primary={book.title}
+                  secondary={`${book.authors} · ${book.category} · €${book.price}`}
+                />
+              </ListItem>
+              <Divider />
+            </Box>
+          ))}
+        </List>
+      )}
+    </Container>
+  );
+}
+
+function VulnerableBooksPage() {
+  const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
+  const { options } = useSelector((state) => state.books);
+  const { items, total, status, error } = useSelector((state) => state.vulnerableBooks);
+  const [filters, setFilters] = useState({
+    title: "",
+    authors: "",
+    category: "",
+    keywords: "",
+  });
+
+  useEffect(() => {
+    if (user) {
+      dispatch(fetchBookOptions());
+      dispatch(searchVulnerableBooks({}));
+    }
+  }, [dispatch, user]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const result = await dispatch(searchVulnerableBooks(filters));
+
+    if (searchVulnerableBooks.fulfilled.match(result)) {
+      result.payload.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+        markSecurityChallengeUsed(challenge.id);
+      });
+    }
+  }
+
+  return (
+    <Container maxWidth="md" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Vulnerable book search
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Exercise V-03: SQL injection in dynamic search conditions.
+      </Alert>
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <Autocomplete
@@ -526,7 +697,7 @@ function SecurityPage() {
                   label={<Chip label={isUsed ? "Used" : "Planned"} color={isUsed ? "success" : "default"} />}
                 />
               </ListItem>
-              {challenge.path && (
+              {isVulnerableVariant && challenge.path && (
                 <Button component={RouterLink} to={challenge.path} size="small">
                   Open exercise
                 </Button>
@@ -548,17 +719,35 @@ function App() {
 
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/login" replace />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/vulnerable/login" element={<VulnerableLoginPage />} />
+      <Route
+        path="/"
+        element={<Navigate to={isVulnerableVariant ? "/vulnerable/login" : "/login"} replace />}
+      />
+      {isVulnerableVariant ? (
+        <Route path="/vulnerable/login" element={<VulnerableLoginPage />} />
+      ) : (
+        <Route path="/login" element={<LoginPage />} />
+      )}
       <Route element={<ProtectedLayout />}>
         <Route path="/home" element={<HomePage />} />
-        <Route path="/messages" element={<MessagesPage />} />
-        <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
-        <Route path="/books" element={<BooksPage />} />
+        {isVulnerableVariant ? (
+          <>
+            <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
+            <Route path="/vulnerable/messages/idor" element={<VulnerableMessageAccessPage />} />
+            <Route path="/vulnerable/books" element={<VulnerableBooksPage />} />
+          </>
+        ) : (
+          <>
+            <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/books" element={<BooksPage />} />
+          </>
+        )}
         <Route path="/security" element={<SecurityPage />} />
       </Route>
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      <Route
+        path="*"
+        element={<Navigate to={isVulnerableVariant ? "/vulnerable/login" : "/login"} replace />}
+      />
     </Routes>
   );
 }

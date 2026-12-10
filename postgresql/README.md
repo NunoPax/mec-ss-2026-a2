@@ -1,7 +1,5 @@
 # MSI DDSS - Postgresql Database
 
-This code is to be used in the scope of the _DDSS_ course.
-
 **Important:** these sources are merely suggestions of implementations.
 You should modify everything you deem as necessary and be responsible for all the content that is delivered.
 

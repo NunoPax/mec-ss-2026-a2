@@ -1,6 +1,5 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+import { API_BASE_URL, variantPath } from "../config";
 
 export const restoreSession = createAsyncThunk(
   "auth/restoreSession",
@@ -26,7 +25,7 @@ export const login = createAsyncThunk(
   "auth/login",
   async ({ username, password }, { rejectWithValue }) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+      const response = await fetch(`${API_BASE_URL}${variantPath("/auth/login", "/vulnerable/auth/login")}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

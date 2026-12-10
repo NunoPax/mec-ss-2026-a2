@@ -1,11 +1,25 @@
 # Changelog
 
+## [0.9.0] - 08-12-2026
+
+- Added separate secure and vulnerable Docker Compose configs with independent project names and host ports, allowing both variants to run side by side.
+- Added route isolation for the secure and vulnerable.
+- Replaced the legacy documentation with the current stack and run instructions.
+- Added Makefile alias shortcuts for starting and stopping.
+
+## [0.8.0] - 08-12-2026
+
+- Added the V-05 vulnerable message access.
+- Added planned vulnerabilities V-06 and V-12 to the security backlog.
+
+
 ## [0.7.0] - 06-12-2026
 
 - Added the exercise checklist with vulnerability progress tracking.
 - Added the vulnerable login exercise with SQL injection authentication bypass.
 - Added vulnerable messages exercise with cross-site scripting.
 - Added the login type coercion using loose equality.
+- Added the vulnerable book-search exercise with SQL injection.
 
 ## [0.6.0] - 24-11-2026
 

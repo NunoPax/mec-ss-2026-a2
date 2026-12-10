@@ -51,6 +51,20 @@ function parsePaginationValue(value, name, defaultValue, maximum) {
   return parsed;
 }
 
+function parseMessageId(value) {
+  if (!/^\d+$/.test(value)) {
+    throw new AppError(400, "messageId must be a positive integer");
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new AppError(400, "messageId must be a positive integer");
+  }
+
+  return parsed;
+}
+
 function buildBookFilters(query) {
   const columns = {
     title: "title",
@@ -88,13 +102,67 @@ function buildBookFilters(query) {
   };
 }
 
+function buildVulnerableBookFilters(query) {
+  const columns = {
+    title: "title",
+    authors: "authors",
+    category: "category",
+    keywords: "keywords",
+  };
+  const filters = [];
+  let injectionAttempt = false;
+
+  for (const [parameter, column] of Object.entries(columns)) {
+    const value = query[parameter];
+
+    if (value === undefined) {
+      continue;
+    }
+
+    if (typeof value !== "string") {
+      throw new AppError(400, `${parameter} must be a string`);
+    }
+
+    const term = value.trim();
+
+    if (!term) {
+      continue;
+    }
+
+    if (term.includes("'") || term.includes("--")) {
+      injectionAttempt = true;
+    }
+
+    filters.push(`${column} ILIKE '%${term}%'`);
+  }
+
+  return {
+    clause: filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "",
+    injectionAttempt,
+  };
+}
+
+function variantOnly(currentVariant, expectedVariant) {
+  return (_req, _res, next) => {
+    if (currentVariant !== expectedVariant) {
+      next(new AppError(404, "Route not found"));
+      return;
+    }
+
+    next();
+  };
+}
+
 function createApp({
   db,
   frontendOrigin = "http://localhost:5173",
   sessionSecret,
   nodeEnv = "development",
+  appVariant = "secure",
 }) {
   const app = express();
+  const secureOnly = variantOnly(appVariant, "secure");
+  const vulnerableOnly = variantOnly(appVariant, "vulnerable");
 
   app.use(cors({ origin: frontendOrigin, credentials: true }));
   app.use(express.json({ limit: "16kb" }));
@@ -108,7 +176,7 @@ function createApp({
   app.get("/api/health", async (_req, res, next) => {
     try {
       await db.query("SELECT 1");
-      res.json({ service: "backend", database: "ok", status: "ok" });
+      res.json({ service: "backend", database: "ok", status: "ok", variant: appVariant });
     } catch (_error) {
       next(new AppError(503, "Database unavailable"));
     }
@@ -116,6 +184,7 @@ function createApp({
 
   app.post(
     "/api/auth/login",
+    secureOnly,
     validateBody(loginSchema),
     async (req, res, next) => {
       try {
@@ -142,6 +211,7 @@ function createApp({
 
   app.post(
     "/api/vulnerable/auth/login",
+    vulnerableOnly,
     validateBody(vulnerableLoginSchema),
     async (req, res, next) => {
       try {
@@ -200,7 +270,7 @@ function createApp({
     });
   });
 
-  app.get("/api/messages", requireAuth, async (_req, res, next) => {
+  app.get("/api/messages", secureOnly, requireAuth, async (_req, res, next) => {
     try {
       const result = await db.query(
         "SELECT message_id, author, message FROM messages ORDER BY message_id DESC"
@@ -213,6 +283,7 @@ function createApp({
 
   app.post(
     "/api/messages",
+    secureOnly,
     requireAuth,
     validateBody(messageSchema),
     async (req, res, next) => {
@@ -230,7 +301,28 @@ function createApp({
     }
   );
 
-  app.get("/api/vulnerable/messages", requireAuth, async (_req, res, next) => {
+  app.get("/api/messages/:messageId", secureOnly, requireAuth, async (req, res, next) => {
+    try {
+      const messageId = parseMessageId(req.params.messageId);
+      const result = await db.query(
+        `SELECT message_id, author, message
+         FROM messages
+         WHERE message_id = $1 AND author = $2`,
+        [messageId, req.session.user.username]
+      );
+
+      if (!result.rows[0]) {
+        next(new AppError(404, "Message not found"));
+        return;
+      }
+
+      res.json(result.rows[0]);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/vulnerable/messages", vulnerableOnly, requireAuth, async (_req, res, next) => {
     try {
       const result = await db.query(
         "SELECT message_id, author, message FROM messages ORDER BY message_id DESC"
@@ -243,6 +335,7 @@ function createApp({
 
   app.post(
     "/api/vulnerable/messages",
+    vulnerableOnly,
     requireAuth,
     validateBody(messageSchema),
     async (req, res, next) => {
@@ -260,7 +353,31 @@ function createApp({
     }
   );
 
-  app.get("/api/books/search", requireAuth, async (req, res, next) => {
+  app.get("/api/vulnerable/messages/:messageId", vulnerableOnly, requireAuth, async (req, res, next) => {
+    try {
+      const messageId = parseMessageId(req.params.messageId);
+      const result = await db.query(
+        `SELECT message_id, author, message
+         FROM messages
+         WHERE message_id = $1`,
+        [messageId]
+      );
+
+      if (!result.rows[0]) {
+        next(new AppError(404, "Message not found"));
+        return;
+      }
+
+      const challenges = result.rows[0].author === req.session.user.username
+        ? []
+        : [{ id: "V-05", solved: true }];
+      res.json({ message: result.rows[0], challenges });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/books/search", secureOnly, requireAuth, async (req, res, next) => {
     try {
       const { clause, values } = buildBookFilters(req.query);
       const limit = parsePaginationValue(req.query.limit, "limit", 20, 50);
@@ -287,6 +404,37 @@ function createApp({
         total: countResult.rows[0].total,
         limit,
         offset,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/vulnerable/books/search", vulnerableOnly, requireAuth, async (req, res, next) => {
+    try {
+      const { clause, injectionAttempt } = buildVulnerableBookFilters(req.query);
+      const limit = parsePaginationValue(req.query.limit, "limit", 20, 50);
+      const offset = parsePaginationValue(req.query.offset, "offset", 0, 10000);
+      const query = `
+        SELECT book_id, title, authors, category, price, book_date,
+               description, keywords, notes, recomendation AS recommendation
+        FROM books
+        ${clause}
+        ORDER BY book_id DESC
+        LIMIT ${limit} OFFSET ${offset}`;
+      const countQuery = `SELECT COUNT(*)::integer AS total FROM books ${clause}`;
+      const [booksResult, countResult] = await Promise.all([
+        db.query(query),
+        db.query(countQuery),
+      ]);
+      const challenges = injectionAttempt ? [{ id: "V-03", solved: true }] : [];
+
+      res.json({
+        books: booksResult.rows,
+        total: countResult.rows[0].total,
+        limit,
+        offset,
+        challenges,
       });
     } catch (error) {
       next(error);

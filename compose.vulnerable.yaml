@@ -1,0 +1,9 @@
+services:
+  backend:
+    environment:
+      APP_VARIANT: vulnerable
+      FRONTEND_ORIGIN: http://localhost:5174
+
+  frontend:
+    environment:
+      VITE_APP_VARIANT: vulnerable
