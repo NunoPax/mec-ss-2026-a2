@@ -1,6 +1,5 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+import { API_BASE_URL, variantPath } from "../config";
 
 export const fetchBookOptions = createAsyncThunk(
   "books/fetchBookOptions",
@@ -35,9 +34,12 @@ export const searchBooks = createAsyncThunk(
       }
 
       const query = params.toString();
-      const response = await fetch(`${API_BASE_URL}/books/search${query ? `?${query}` : ""}`, {
+      const response = await fetch(
+        `${API_BASE_URL}${variantPath("/books/search", "/vulnerable/books/search")}${query ? `?${query}` : ""}`,
+        {
         credentials: "include",
-      });
+        }
+      );
       const body = await response.json();
 
       if (!response.ok) {

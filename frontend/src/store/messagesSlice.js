@@ -1,12 +1,11 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+import { API_BASE_URL, variantPath } from "../config";
 
 export const fetchMessages = createAsyncThunk(
   "messages/fetchMessages",
   async (_, { rejectWithValue }) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/messages`, {
+      const response = await fetch(`${API_BASE_URL}${variantPath("/messages", "/vulnerable/messages")}`, {
         credentials: "include",
       });
       const body = await response.json();
@@ -26,9 +25,21 @@ export const createMessage = createAsyncThunk(
   "messages/createMessage",
   async (message, { rejectWithValue }) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/messages`, {
+      const tokenResponse = await fetch(`${API_BASE_URL}/auth/csrf-token`, {
+        credentials: "include",
+      });
+      const tokenBody = await tokenResponse.json();
+
+      if (!tokenResponse.ok) {
+        return rejectWithValue(tokenBody.error?.message || "Unable to obtain CSRF token");
+      }
+
+      const response = await fetch(`${API_BASE_URL}${variantPath("/messages", "/vulnerable/messages")}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": tokenBody.token,
+        },
         credentials: "include",
         body: JSON.stringify({ message }),
       });

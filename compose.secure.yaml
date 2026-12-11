@@ -1,0 +1,8 @@
+services:
+  backend:
+    environment:
+      APP_VARIANT: secure
+
+  frontend:
+    environment:
+      VITE_APP_VARIANT: secure

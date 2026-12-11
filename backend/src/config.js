@@ -19,8 +19,15 @@ function parsePort(value, name = "PORT") {
 }
 
 function getConfig(environment = process.env) {
+  const appVariant = environment.APP_VARIANT || "secure";
+
+  if (!['secure', 'vulnerable'].includes(appVariant)) {
+    throw new Error("APP_VARIANT must be secure or vulnerable");
+  }
+
   return {
     nodeEnv: environment.NODE_ENV || "development",
+    appVariant,
     port: parsePort(environment.PORT || "3000"),
     frontendOrigin: environment.FRONTEND_ORIGIN || "http://localhost:5173",
     sessionSecret: requiredEnv(environment, "SESSION_SECRET"),

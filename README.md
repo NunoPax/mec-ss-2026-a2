@@ -1,59 +1,117 @@
-# MEC SS - Assignment 2
+# MEC SS — Assignment 2
 
-The code and resources available in this repository are to be used in the scope of the _SS_ course.
+This repo contains the React, Node.js, and PostgreSQL app for Assignment 2 of SS 2026/2027.
 
-**Important:** these sources are merely suggestions of implementations.
-You should modify everything you deem as necessary and be responsible for all the content that is delivered.
+The application has two Docker variants. The included Makefile commands use separate Compose projects and host ports, so both variants can run side by side:
 
-The main purpose of this repository is to provide help with the initial setup of the applications that must be developed for the assignment. In particular, all the projects available are totally automated to be easily deployed in third-party setups with the help of a tool (in this case docker or maven, depending on the project).
+- **Secure** — exposes the protected implementations.
+- **Vulnerable** — exposes the intentionally vulnerable implementations used for the security exercises.
 
-_The contents of this repository do not replace the proper reading of the assignment description._
+For shorter commands, use the included Makefile:
 
-## Overview of the Contents
-
-In this repository you will find the supporting resources for Assignment 2 of MEC-SS 2026/2027.
-
-- [**`PostgreSQL`**](postgresql) - Database ready to run in a docker container with or without the help of the docker-compose tool;
-- [**`Python`**](python) - Source code of web application template in python with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`app/`](python/app) folder is mounted to allow developing with container running
-- [**`Java`**](java) - Source code of web application template in java/spark with Docker container configured. Ready to run in docker-compose with PostgreSQL or in your favorite IDE.
-- [**`NodeJS`**](nodejs) - Source code of web application template in nodejs with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`src/`](nodejs/src) folder is mounted for developing with container running
-- [**`php`**](php) - Source code of web application template in php with Docker container configured. Ready to run in docker-compose with PostgreSQL
-  - [`htdocs/`](php/htdocs) folder is mounted for developing with container running
-- [**`interfaces`**](interfaces) - the html interfaces mentioned in the assignment description. Necessary html interfaces in case other language/framework is adopted.
-- [**`docker-compose`**](.) - Files that start the demo Python, Java, NodeJS and php applications together with a PostgreSQL database;
+```sh
+make secure
+make vulnerable
+make stop
+```
 
 ## Requirements
 
-To execute this project it is required to have installed:
+- Docker Desktop or Docker Engine
+- Docker Compose v2 (`docker compose`)
 
-- `docker`
-- `docker-compose`
-- `maven` only if you opt for the [java](java) option
+## Run the secure app
 
-## Development
+From the repository root:
 
-You should select one of the options or add your own.
-Then you just need to develop inside the folder and run the script (e.g. [`./docker-compose-php-psql.sh`](docker-compose-php-psql.sh)) to have both the server and the database running.
+```sh
+make secure
+```
 
-[`Python`](python), [`php`](php) and [`NodeJS`](nodejs) allow you to be developing while the containers are running, and the sources are continuously being integrated.
+Open the frontend at [http://localhost:5173](http://localhost:5173). 
 
-In the case of [`Java`](java) we suggest that you have the container of the database running and you develop from your favourite IDE. 
-Only for delivery you need the code to be working inside the `docker` image.
-All IDEs support `maven`, and if your program works with `maven` it should be OK. Ask for the help of the professors if you face difficulties. 
+To stop the secure variant directly:
+
+```sh
+docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml down
+```
+
+## Run the vulnerable app
+
+Run the vulnerable variant with:
+
+```sh
+make vulnerable
+```
+
+Open the frontend at [http://localhost:5174](http://localhost:5174).
+
+Stop the vulnerable variant with:
+
+```sh
+docker compose -p mec-ss-2026-a2-vulnerable -f compose.yaml -f compose.vulnerable.yaml down
+```
+
+The secure variant uses host ports `5173`, `3000`, and `5432` for the frontend, backend, and database. The vulnerable variant uses `5174`, `3002`, and `55433`. Container-to-container ports remain `5173`, `3000`, and `5432`.
+
+To remove the database volume and recreate the database from the schema, use `down -v`. This will delete the local database data:
+
+```sh
+docker compose -p mec-ss-2026-a2-vulnerable -f compose.yaml -f compose.vulnerable.yaml down -v
+```
+
+## Credentials
+
+The seeded demo account is:
+
+```text
+Username: estudante
+Password: password123
+```
+
+After the selected variant is running, the seed commands can be executed inside the backend container:
+
+```sh
+docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml exec backend npm run seed
+docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml exec backend npm run seed:books
+```
+
+For the vulnerable variant, replace `mec-ss-2026-a2-secure` and `compose.secure.yaml` with `mec-ss-2026-a2-vulnerable` and `compose.vulnerable.yaml`.
+
+## Application routes
+
+For the secure variant:
+
+- `/login` — secure login
+- `/home` — application home page
+- `/messages` — secure message submission and listing
+- `/books` — secure book search with autocomplete
+- `/reviews` — secure book reviews
+- `/security` — security exercise register
+
+For vulnerable variant:
+
+- `/vulnerable/login` — vulnerable login exercises
+- `/home` — vulnerable-variant home page
+- `/vulnerable/messages` — stored XSS exercise
+- `/vulnerable/messages/idor` — insecure direct object reference exercise
+- `/vulnerable/books` — book-search SQL injection exercise
+- `/vulnerable/reviews` — second-order SQL injection exercise
+- `/vulnerable/admin` — missing authorization exercise
+- `/security` — security exercise register
 
 
-**Delete everything you are not planing to you in your assignment.**
+## Security exercises
 
-In `Linux` deployments you must confirm that you have `docker` installed and running, use the command `ps ax | grep dockerd` to check if `dockerd` is running, which is the process that manages containers.
-You should run your commands as superuser, and therefore you should prefix your `docker`/`docker-compose` commands with `sudo` (e.g. `sudo ./docker-compose-php-psql.sh`).
+Proofs of concept are documented in `exploits/`, and `/security` tracks exercise progress in the browser.
 
-## Web browser access
+V-01 through V-12 are application specific exercise identifiers, not CVE numbers.
 
-After the required commands and having started the web application, they will available on your browser at:
+## Security scanning
 
-- NodeJs version: http://localhost:8080;
-- Python version: http://localhost:8080;
-- PHP version: http://localhost:8080;
-- Java version: http://localhost:8080;
+GitHub Actions runs two security jobs in `.github/workflows/security.yml`:
+
+- Semgrep performs static analysis with its automatic ruleset.
+- OWASP ZAP performs a baseline dynamic scan against the vulnerable Docker variant.
+
+The vulnerable application is intentionally expected to produce findings. The workflow records the scan output without creating GitHub issues or failing only because an exercise is present.

@@ -16,6 +16,7 @@
 
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS messages;
+DROP TABLE IF EXISTS reviews;
 DROP TABLE IF EXISTS books;
 
 CREATE TABLE users (
@@ -42,6 +43,13 @@ CREATE TABLE books (
     keywords        VARCHAR(256),
     notes           VARCHAR(256),
     recomendation   INTEGER
+);
+
+CREATE TABLE reviews (
+    review_id   SERIAL PRIMARY KEY,
+    book_id     INTEGER NOT NULL REFERENCES books(book_id),
+    author      VARCHAR(32) NOT NULL,
+    review      VARCHAR(256) NOT NULL
 );
 
 
