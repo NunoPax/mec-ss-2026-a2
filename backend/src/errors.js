@@ -14,6 +14,7 @@ function notFoundHandler(req, _res, next) {
 function errorHandler(error, _req, res, _next) {
   const statusCode = error.statusCode || error.status || 500;
   const isServerError = statusCode >= 500;
+  const exposeServerError = isServerError && error.expose === true;
 
   if (isServerError) {
     console.error(error);
@@ -21,11 +22,11 @@ function errorHandler(error, _req, res, _next) {
 
   const response = {
     error: {
-      message: isServerError ? "Internal server error" : error.message,
+      message: isServerError && !exposeServerError ? "Internal server error" : error.message,
     },
   };
 
-  if (!isServerError && error.details) {
+  if ((!isServerError || exposeServerError) && error.details) {
     response.error.details = error.details;
   }
 

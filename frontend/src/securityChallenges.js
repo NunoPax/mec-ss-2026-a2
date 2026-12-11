@@ -61,6 +61,7 @@ export const securityChallenges = [
     area: "Messages",
     classification: "CWE-352 · OWASP A01:2021 Broken Access Control",
     description: "Submit a message from another site without a CSRF protection token.",
+    path: "/vulnerable/messages",
   },
   {
     id: "V-07",
@@ -68,6 +69,7 @@ export const securityChallenges = [
     area: "Book search",
     classification: "CWE-79 · OWASP A03:2021 Injection",
     description: "Reflect a search value into the page without output encoding.",
+    path: "/vulnerable/books",
   },
   {
     id: "V-08",
@@ -75,6 +77,7 @@ export const securityChallenges = [
     area: "Administration",
     classification: "CWE-862 · OWASP A01:2021 Broken Access Control",
     description: "Access an administrative function without the required authorization.",
+    path: "/vulnerable/admin",
   },
   {
     id: "V-09",
@@ -82,6 +85,7 @@ export const securityChallenges = [
     area: "Book reviews",
     classification: "CWE-89 · OWASP A03:2021 Injection",
     description: "Store a malicious value that is used unsafely by a later database operation.",
+    path: "/vulnerable/reviews",
   },
   {
     id: "V-10",
@@ -89,6 +93,7 @@ export const securityChallenges = [
     area: "Authentication",
     classification: "CWE-601 · OWASP A01:2021 Broken Access Control",
     description: "Redirect a user to an unchecked external destination after login.",
+    path: "/vulnerable/login",
   },
   {
     id: "V-11",
@@ -96,6 +101,7 @@ export const securityChallenges = [
     area: "Book search",
     classification: "CWE-209 · OWASP A05:2021 Security Misconfiguration",
     description: "Expose database error details through a vulnerable endpoint.",
+    path: "/vulnerable/books",
   },
   {
     id: "V-12",
@@ -103,5 +109,6 @@ export const securityChallenges = [
     area: "Authentication",
     classification: "CWE-307 · OWASP A07:2021 Identification and Authentication Failures",
     description: "Attempt repeated password guesses without throttling or lockout.",
+    path: "/vulnerable/login",
   },
 ];

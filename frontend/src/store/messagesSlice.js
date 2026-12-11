@@ -25,9 +25,21 @@ export const createMessage = createAsyncThunk(
   "messages/createMessage",
   async (message, { rejectWithValue }) => {
     try {
+      const tokenResponse = await fetch(`${API_BASE_URL}/auth/csrf-token`, {
+        credentials: "include",
+      });
+      const tokenBody = await tokenResponse.json();
+
+      if (!tokenResponse.ok) {
+        return rejectWithValue(tokenBody.error?.message || "Unable to obtain CSRF token");
+      }
+
       const response = await fetch(`${API_BASE_URL}${variantPath("/messages", "/vulnerable/messages")}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": tokenBody.token,
+        },
         credentials: "include",
         body: JSON.stringify({ message }),
       });

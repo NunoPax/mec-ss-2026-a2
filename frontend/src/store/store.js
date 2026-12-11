@@ -4,6 +4,7 @@ import booksReducer from "./booksSlice";
 import messagesReducer from "./messagesSlice";
 import vulnerableBooksReducer from "./vulnerableBooksSlice";
 import vulnerableMessagesReducer from "./vulnerableMessagesSlice";
+import reviewsReducer from "./reviewsSlice";
 
 export const store = configureStore({
   reducer: {
@@ -12,5 +13,6 @@ export const store = configureStore({
     messages: messagesReducer,
     vulnerableBooks: vulnerableBooksReducer,
     vulnerableMessages: vulnerableMessagesReducer,
+    reviews: reviewsReducer,
   },
 });

@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { markSecurityChallengeUsed } from "../securityChallenges";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
@@ -36,6 +37,11 @@ export const createVulnerableMessage = createAsyncThunk(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
+      }).then((body) => {
+        body.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+          markSecurityChallengeUsed(challenge.id);
+        });
+        return body;
       });
     } catch (error) {
       return rejectWithValue(error.message || "Unable to save message");

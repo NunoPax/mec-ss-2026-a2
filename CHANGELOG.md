@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0] - 10-12-2026
+
+- Implemented vulnerable exercises V-06 through V-12 with matching secure comparisons.
+- Added book reviews for the secure and vulnerable application variants.
+- Added exploit instructions for V-06 through V-12 and completed V-02 through V-05 evidence instructions.
+- Added Semgrep static analysis and OWASP ZAP baseline scanning to GitHub Actions.
+
 ## [0.9.0] - 08-12-2026
 
 - Added separate secure and vulnerable Docker Compose configs with independent project names and host ports, allowing both variants to run side by side.

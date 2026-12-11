@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const cors = require("cors");
 const express = require("express");
 const morgan = require("morgan");
@@ -19,6 +20,11 @@ const vulnerableLoginSchema = {
 
 const messageSchema = {
   message: { required: true, type: "string", maxLength: 256, trim: true },
+};
+
+const reviewSchema = {
+  bookId: { required: true, type: "string", maxLength: 16 },
+  review: { required: true, type: "string", maxLength: 256, trim: true },
 };
 
 function regenerateSession(request) {
@@ -63,6 +69,47 @@ function parseMessageId(value) {
   }
 
   return parsed;
+}
+
+function parseBookId(value) {
+  if (!/^\d+$/.test(value)) {
+    throw new AppError(400, "bookId must be a positive integer");
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new AppError(400, "bookId must be a positive integer");
+  }
+
+  return parsed;
+}
+
+function createLoginRateLimiter({ windowMs, maxAttempts }) {
+  const attempts = new Map();
+
+  return (req, _res, next) => {
+    const username = typeof req.body?.username === "string" ? req.body.username : "unknown";
+    const key = `${req.ip}:${username}`;
+    const now = Date.now();
+    const current = attempts.get(key);
+
+    if (!current || now - current.startedAt >= windowMs) {
+      attempts.set(key, { startedAt: now, count: 1 });
+      next();
+      return;
+    }
+
+    current.count += 1;
+
+    if (current.count > maxAttempts) {
+      const retryAfterSeconds = Math.ceil((windowMs - (now - current.startedAt)) / 1000);
+      next(new AppError(429, "Too many login attempts", { retryAfterSeconds }));
+      return;
+    }
+
+    next();
+  };
 }
 
 function buildBookFilters(query) {
@@ -163,6 +210,29 @@ function createApp({
   const app = express();
   const secureOnly = variantOnly(appVariant, "secure");
   const vulnerableOnly = variantOnly(appVariant, "vulnerable");
+  const secureLoginRateLimiter = createLoginRateLimiter({ windowMs: 60 * 1000, maxAttempts: 5 });
+  const vulnerableLoginAttempts = new Map();
+
+  function requireCsrfToken(req, _res, next) {
+    const expectedToken = req.session.csrfToken;
+    const receivedToken = req.get("x-csrf-token");
+
+    if (!expectedToken || receivedToken !== expectedToken) {
+      next(new AppError(403, "CSRF token is required"));
+      return;
+    }
+
+    next();
+  }
+
+  function requireAdmin(req, _res, next) {
+    if (req.session.user.username !== "admin") {
+      next(new AppError(403, "Administrator access required"));
+      return;
+    }
+
+    next();
+  }
 
   app.use(cors({ origin: frontendOrigin, credentials: true }));
   app.use(express.json({ limit: "16kb" }));
@@ -185,6 +255,7 @@ function createApp({
   app.post(
     "/api/auth/login",
     secureOnly,
+    secureLoginRateLimiter,
     validateBody(loginSchema),
     async (req, res, next) => {
       try {
@@ -215,6 +286,11 @@ function createApp({
     validateBody(vulnerableLoginSchema),
     async (req, res, next) => {
       try {
+        const username = typeof req.body.username === "string" ? req.body.username : "unknown";
+        const attemptKey = `${req.ip}:${username}`;
+        const currentAttempts = vulnerableLoginAttempts.get(attemptKey) || 0;
+        const attemptCount = currentAttempts + 1;
+        vulnerableLoginAttempts.set(attemptKey, attemptCount);
         const challenges = [];
         let result;
         const typeCoercionBypass = req.body.password == true || req.body.password == 0;
@@ -236,7 +312,10 @@ function createApp({
         const user = result.rows[0];
 
         if (!user) {
-          next(new AppError(401, "Invalid username or password"));
+          next(new AppError(401, "Invalid username or password", {
+            attempts: attemptCount,
+            challenges: attemptCount >= 5 ? [{ id: "V-12", solved: true }] : [],
+          }));
           return;
         }
 
@@ -246,8 +325,12 @@ function createApp({
         if (!typeCoercionBypass && (user.username !== req.body.username || user.password !== req.body.password)) {
           challenges.push({ id: "V-01", solved: true });
         }
+        if (attemptCount >= 5) {
+          challenges.push({ id: "V-12", solved: true });
+        }
 
-        res.json({ username: user.username, challenges });
+        const redirect = typeof req.body.redirect === "string" ? req.body.redirect : null;
+        res.json({ username: user.username, challenges, redirect });
       } catch (error) {
         next(error);
       }
@@ -256,6 +339,19 @@ function createApp({
 
   app.get("/api/auth/me", requireAuth, (req, res) => {
     res.json(req.session.user);
+  });
+
+  app.get("/api/auth/csrf-token", secureOnly, requireAuth, async (req, res, next) => {
+    try {
+      if (!req.session.csrfToken) {
+        req.session.csrfToken = crypto.randomBytes(32).toString("hex");
+        await saveSession(req);
+      }
+
+      res.json({ token: req.session.csrfToken });
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.post("/api/auth/logout", (req, res, next) => {
@@ -285,6 +381,7 @@ function createApp({
     "/api/messages",
     secureOnly,
     requireAuth,
+    requireCsrfToken,
     validateBody(messageSchema),
     async (req, res, next) => {
       try {
@@ -346,7 +443,7 @@ function createApp({
            RETURNING message_id, author, message`,
           [req.session.user.username, req.body.message.trim()]
         );
-        res.status(201).json(result.rows[0]);
+        res.status(201).json({ ...result.rows[0], challenges: [{ id: "V-06", solved: true }] });
       } catch (error) {
         next(error);
       }
@@ -372,6 +469,107 @@ function createApp({
         ? []
         : [{ id: "V-05", solved: true }];
       res.json({ message: result.rows[0], challenges });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/api/admin", secureOnly, requireAuth, requireAdmin, (_req, res) => {
+    res.json({ area: "administration", message: "Secure administrator area" });
+  });
+
+  app.get("/api/vulnerable/admin", vulnerableOnly, requireAuth, (_req, res) => {
+    res.json({ area: "administration", message: "Vulnerable administrator area", challenges: [{ id: "V-08", solved: true }] });
+  });
+
+  app.get("/api/reviews", secureOnly, requireAuth, async (req, res, next) => {
+    try {
+      const bookId = req.query.bookId === undefined ? null : parseBookId(req.query.bookId);
+      const result = bookId === null
+        ? await db.query(
+          `SELECT review_id, book_id, author, review
+           FROM reviews
+           ORDER BY review_id DESC`
+        )
+        : await db.query(
+          `SELECT review_id, book_id, author, review
+           FROM reviews
+           WHERE book_id = $1
+           ORDER BY review_id DESC`,
+          [bookId]
+        );
+      res.json({ reviews: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post(
+    "/api/reviews",
+    secureOnly,
+    requireAuth,
+    requireCsrfToken,
+    validateBody(reviewSchema),
+    async (req, res, next) => {
+      try {
+        const bookId = parseBookId(req.body.bookId);
+        const result = await db.query(
+          `INSERT INTO reviews (book_id, author, review)
+           VALUES ($1, $2, $3)
+           RETURNING review_id, book_id, author, review`,
+          [bookId, req.session.user.username, req.body.review.trim()]
+        );
+        res.status(201).json(result.rows[0]);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.post(
+    "/api/vulnerable/reviews",
+    vulnerableOnly,
+    requireAuth,
+    validateBody(reviewSchema),
+    async (req, res, next) => {
+      try {
+        const bookId = parseBookId(req.body.bookId);
+        const result = await db.query(
+          `INSERT INTO reviews (book_id, author, review)
+           VALUES ($1, $2, $3)
+           RETURNING review_id, book_id, author, review`,
+          [bookId, req.session.user.username, req.body.review.trim()]
+        );
+        res.status(201).json({ ...result.rows[0], challenges: [] });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.get("/api/vulnerable/reviews/report", vulnerableOnly, requireAuth, async (_req, res, next) => {
+    try {
+      const reviewsResult = await db.query(
+        `SELECT review_id, book_id, author, review
+         FROM reviews
+         ORDER BY review_id DESC`
+      );
+      const latestReview = reviewsResult.rows[0];
+
+      if (!latestReview) {
+        res.json({ reviews: [], books: [], challenges: [] });
+        return;
+      }
+
+      const query = `SELECT book_id, title, authors, category
+                     FROM books
+                     WHERE title = '${latestReview.review}'`;
+      const booksResult = await db.query(query);
+      const challenges = latestReview.review.includes("'")
+        ? [{ id: "V-09", solved: true }]
+        : [];
+
+      res.json({ reviews: reviewsResult.rows, books: booksResult.rows, challenges });
     } catch (error) {
       next(error);
     }
@@ -413,6 +611,7 @@ function createApp({
   app.get("/api/vulnerable/books/search", vulnerableOnly, requireAuth, async (req, res, next) => {
     try {
       const { clause, injectionAttempt } = buildVulnerableBookFilters(req.query);
+      const reflectedTerm = typeof req.query.title === "string" ? req.query.title : "";
       const limit = parsePaginationValue(req.query.limit, "limit", 20, 50);
       const offset = parsePaginationValue(req.query.offset, "offset", 0, 10000);
       const query = `
@@ -427,17 +626,35 @@ function createApp({
         db.query(query),
         db.query(countQuery),
       ]);
-      const challenges = injectionAttempt ? [{ id: "V-03", solved: true }] : [];
+      const challenges = [];
+      if (injectionAttempt) {
+        challenges.push({ id: "V-03", solved: true });
+      }
+      if (/[<>]/.test(reflectedTerm)) {
+        challenges.push({ id: "V-07", solved: true });
+      }
 
       res.json({
         books: booksResult.rows,
         total: countResult.rows[0].total,
         limit,
         offset,
+        reflectedTerm,
         challenges,
       });
     } catch (error) {
-      next(error);
+      if (error instanceof AppError) {
+        next(error);
+        return;
+      }
+
+      const details = {
+        challenges: [{ id: "V-11", solved: true }],
+        databaseCode: error.code,
+      };
+      const exposedError = new AppError(500, error.message, details);
+      exposedError.expose = true;
+      next(exposedError);
     }
   });
 

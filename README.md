@@ -86,6 +86,7 @@ For the secure variant:
 - `/home` — application home page
 - `/messages` — secure message submission and listing
 - `/books` — secure book search with autocomplete
+- `/reviews` — secure book reviews
 - `/security` — security exercise register
 
 For vulnerable variant:
@@ -95,11 +96,22 @@ For vulnerable variant:
 - `/vulnerable/messages` — stored XSS exercise
 - `/vulnerable/messages/idor` — insecure direct object reference exercise
 - `/vulnerable/books` — book-search SQL injection exercise
+- `/vulnerable/reviews` — second-order SQL injection exercise
+- `/vulnerable/admin` — missing authorization exercise
 - `/security` — security exercise register
 
 
 ## Security exercises
 
-Proofs of concept are documented in `exploits/` and in /security users can se the progress.
+Proofs of concept are documented in `exploits/`, and `/security` tracks exercise progress in the browser.
 
-v-01-login and so on, are specific app only exercise identifiers, not CVE numbers. 
+V-01 through V-12 are application specific exercise identifiers, not CVE numbers.
+
+## Security scanning
+
+GitHub Actions runs two security jobs in `.github/workflows/security.yml`:
+
+- Semgrep performs static analysis with its automatic ruleset.
+- OWASP ZAP performs a baseline dynamic scan against the vulnerable Docker variant.
+
+The vulnerable application is intentionally expected to produce findings. The workflow records the scan output without creating GitHub issues or failing only because an exercise is present.

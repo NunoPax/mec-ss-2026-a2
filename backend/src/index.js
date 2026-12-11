@@ -1,6 +1,6 @@
 const { createApp } = require("./app");
 const { getConfig } = require("./config");
-const { pool } = require("./db");
+const { ensureExerciseTables, pool } = require("./db");
 
 const config = getConfig();
 const app = createApp({
@@ -10,9 +10,18 @@ const app = createApp({
   sessionSecret: config.sessionSecret,
   nodeEnv: config.nodeEnv,
 });
-const server = app.listen(config.port, () => {
-  console.log(`Backend listening on port ${config.port}`);
-});
+let server;
+
+ensureExerciseTables()
+  .then(() => {
+    server = app.listen(config.port, () => {
+      console.log(`Backend listening on port ${config.port}`);
+    });
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 
 let shuttingDown = false;
 
@@ -23,7 +32,10 @@ const shutdown = (signal) => {
 
   shuttingDown = true;
   console.log(`${signal} received; shutting down`);
-  server.close(async () => {
+  const closeServer = server
+    ? (callback) => server.close(callback)
+    : (callback) => callback();
+  closeServer(async () => {
     await pool.end();
     process.exit(0);
   });

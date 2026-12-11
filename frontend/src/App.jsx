@@ -30,10 +30,15 @@ import {
   Typography,
 } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
-import { isVulnerableVariant } from "./config";
+import { API_BASE_URL, isVulnerableVariant } from "./config";
 import { login as loginUser, logoutSession, restoreSession } from "./store/authSlice";
 import { fetchBookOptions, searchBooks } from "./store/booksSlice";
 import { createMessage, fetchMessages } from "./store/messagesSlice";
+import {
+  createReview,
+  fetchReviews,
+  fetchVulnerableReviewReport,
+} from "./store/reviewsSlice";
 import { searchVulnerableBooks } from "./store/vulnerableBooksSlice";
 import {
   createVulnerableMessage,
@@ -98,6 +103,7 @@ function LoginPage() {
 function VulnerableLoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -112,11 +118,18 @@ function VulnerableLoginPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        username,
+        password,
+        redirect: new URLSearchParams(location.search).get("redirect"),
+      }),
     });
     const data = await response.json();
 
     if (!response.ok) {
+      data.error?.details?.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
+        markSecurityChallengeUsed(challenge.id);
+      });
       setError(data.error?.message || "Invalid username or password");
       return;
     }
@@ -126,6 +139,13 @@ function VulnerableLoginPage() {
     });
 
     await dispatch(restoreSession());
+
+    if (data.redirect) {
+      markSecurityChallengeUsed("V-10");
+      window.location.assign(data.redirect);
+      return;
+    }
+
     setSuccess(`Signed in as ${data.username}`);
   }
 
@@ -183,6 +203,9 @@ function AppHeader() {
     "/vulnerable/messages/idor": "Vulnerable Message Access",
     "/books": "Books",
     "/vulnerable/books": "Vulnerable Books",
+    "/vulnerable/admin": "Vulnerable Administration",
+    "/reviews": "Book Reviews",
+    "/vulnerable/reviews": "Vulnerable Book Reviews",
     "/security": "Security",
   }[location.pathname];
 
@@ -251,6 +274,12 @@ function HomePage() {
           <Button onClick={() => navigate("/vulnerable/books")} variant="contained" sx={{ mr: 2 }}>
             Vulnerable books
           </Button>
+          <Button onClick={() => navigate("/vulnerable/reviews")} variant="contained" sx={{ mr: 2 }}>
+            Vulnerable reviews
+          </Button>
+          <Button onClick={() => navigate("/vulnerable/admin")} variant="contained" sx={{ mr: 2 }}>
+            Vulnerable admin
+          </Button>
         </>
       ) : (
         <>
@@ -259,6 +288,9 @@ function HomePage() {
           </Button>
           <Button onClick={() => navigate("/books")} variant="contained" sx={{ mr: 2 }}>
             Books
+          </Button>
+          <Button onClick={() => navigate("/reviews")} variant="contained" sx={{ mr: 2 }}>
+            Reviews
           </Button>
         </>
       )}
@@ -552,13 +584,21 @@ function VulnerableBooksPage() {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
   const { options } = useSelector((state) => state.books);
-  const { items, total, status, error } = useSelector((state) => state.vulnerableBooks);
+  const { items, total, reflectedTerm, status, error } = useSelector((state) => state.vulnerableBooks);
   const [filters, setFilters] = useState({
     title: "",
     authors: "",
     category: "",
     keywords: "",
   });
+
+  useEffect(() => {
+    window.__magnifiqueMarkV07 = () => markSecurityChallengeUsed("V-07");
+
+    return () => {
+      delete window.__magnifiqueMarkV07;
+    };
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -623,6 +663,14 @@ function VulnerableBooksPage() {
       <Typography color="text.secondary" sx={{ mb: 2 }}>
         {total} result{total === 1 ? "" : "s"}
       </Typography>
+      {reflectedTerm && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          <Box
+            component="span"
+            dangerouslySetInnerHTML={{ __html: `Reflected search: ${reflectedTerm}` }}
+          />
+        </Alert>
+      )}
       {status === "loading" ? (
         <CircularProgress />
       ) : (
@@ -639,6 +687,139 @@ function VulnerableBooksPage() {
             </Box>
           ))}
         </List>
+      )}
+    </Container>
+  );
+}
+
+function VulnerableAdministrationPage() {
+  const [status, setStatus] = useState("idle");
+  const [message, setMessage] = useState("");
+
+  async function loadAdministration() {
+    setStatus("loading");
+    const response = await fetch(`${API_BASE_URL}/vulnerable/admin`, {
+      credentials: "include",
+    });
+    const body = await response.json();
+
+    if (!response.ok) {
+      setStatus("failed");
+      setMessage(body.error?.message || "Unable to load administration");
+      return;
+    }
+
+    markSecurityChallengeUsed("V-08");
+    setStatus("succeeded");
+    setMessage(body.message);
+  }
+
+  useEffect(() => {
+    loadAdministration();
+  }, []);
+
+  return (
+    <Container maxWidth="sm" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        Vulnerable administration
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Exercise V-08: the endpoint does not enforce administrator authorization.
+      </Alert>
+      {status === "loading" ? <CircularProgress /> : <Alert severity={status === "failed" ? "error" : "success"}>{message}</Alert>}
+      <Button onClick={loadAdministration} variant="outlined" sx={{ mt: 2 }}>
+        Request administration area
+      </Button>
+    </Container>
+  );
+}
+
+function ReviewsPage() {
+  const dispatch = useDispatch();
+  const { user } = useSelector((state) => state.auth);
+  const { items, books, status, submitStatus, reportStatus, error } = useSelector(
+    (state) => state.reviews
+  );
+  const [bookId, setBookId] = useState("1");
+  const [review, setReview] = useState("");
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    dispatch(isVulnerableVariant ? fetchVulnerableReviewReport() : fetchReviews());
+  }, [dispatch, user]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const result = await dispatch(createReview({ bookId, review }));
+
+    if (createReview.fulfilled.match(result)) {
+      setReview("");
+      dispatch(isVulnerableVariant ? fetchVulnerableReviewReport() : fetchReviews());
+    }
+  }
+
+  return (
+    <Container maxWidth="md" sx={{ py: 6 }}>
+      <Typography component="h1" variant="h4" gutterBottom>
+        {isVulnerableVariant ? "Vulnerable book reviews" : "Book reviews"}
+      </Typography>
+      {isVulnerableVariant && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          Exercise V-09: a stored review is later used in an unsafe SQL query.
+        </Alert>
+      )}
+      <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="Book ID"
+          type="number"
+          value={bookId}
+          onChange={(event) => setBookId(event.target.value)}
+          inputProps={{ min: 1, step: 1 }}
+          required
+        />
+        <TextField
+          label="Review"
+          value={review}
+          onChange={(event) => setReview(event.target.value)}
+          inputProps={{ maxLength: 256 }}
+          helperText={`${review.length}/256`}
+          multiline
+          rows={3}
+          required
+        />
+        <Button type="submit" variant="contained" disabled={submitStatus === "loading"}>
+          {submitStatus === "loading" ? <CircularProgress size={24} color="inherit" /> : "Save review"}
+        </Button>
+      </Box>
+      {isVulnerableVariant && reportStatus === "loading" ? (
+        <CircularProgress />
+      ) : status === "loading" ? (
+        <CircularProgress />
+      ) : (
+        <>
+          {isVulnerableVariant && (
+            <Typography variant="h6" gutterBottom>
+              Books returned by the review report: {books.length}
+            </Typography>
+          )}
+          <List>
+            {items.map((item) => (
+              <Box key={item.review_id}>
+                <ListItem alignItems="flex-start">
+                  <ListItemText
+                    primary={item.review}
+                    secondary={`Book ${item.book_id} · ${item.author}`}
+                  />
+                </ListItem>
+                <Divider />
+              </Box>
+            ))}
+          </List>
+        </>
       )}
     </Container>
   );
@@ -735,11 +916,14 @@ function App() {
             <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
             <Route path="/vulnerable/messages/idor" element={<VulnerableMessageAccessPage />} />
             <Route path="/vulnerable/books" element={<VulnerableBooksPage />} />
+            <Route path="/vulnerable/admin" element={<VulnerableAdministrationPage />} />
+            <Route path="/vulnerable/reviews" element={<ReviewsPage />} />
           </>
         ) : (
           <>
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/books" element={<BooksPage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
           </>
         )}
         <Route path="/security" element={<SecurityPage />} />
