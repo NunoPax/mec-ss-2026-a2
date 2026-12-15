@@ -690,4 +690,11 @@ function createApp({
   return app;
 }
 
-module.exports = { createApp };
+module.exports = {
+  buildBookFilters,
+  buildVulnerableBookFilters,
+  createApp,
+  parseBookId,
+  parseMessageId,
+  parsePaginationValue,
+};

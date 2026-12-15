@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.0] - 15-12-2026
+
+- Added individual student identification to the README.
+- Other tweaks
+
+## [1.1.0] - 11-12-2026
+
+- Added backend unit tests for validation, parsing and configuration..
+- Added two integration tests for each app variant, covering authentication, application flows, and security exercise behavior.
+- Added pipeline jobs for unit tests, frontend builds, and Docker secure and vulnerable integration tests.
+
 ## [1.0.0] - 10-12-2026
 
 - Implemented vulnerable exercises V-06 through V-12 with matching secure comparisons.

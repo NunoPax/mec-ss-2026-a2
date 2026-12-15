@@ -9,7 +9,10 @@
     "dev": "nodemon src/index.js",
     "seed:books": "node scripts/seed-books.js",
     "seed": "node scripts/seed-users.js",
-    "test": "node --test",
+    "test": "npm run test:unit",
+    "test:unit": "node --test test/unit/core.test.js",
+    "test:integration:secure": "node --test test/integration/secure.test.js",
+    "test:integration:vulnerable": "node --test test/integration/vulnerable.test.js",
     "lint": "eslint ."
   },
   "dependencies": {
