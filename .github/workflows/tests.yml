@@ -1,0 +1,136 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Backend unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run unit tests
+        run: npm test
+
+  frontend-build:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Build frontend
+        run: npm run build
+
+  secure-integration:
+    name: Secure integration tests
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: mec-ss-2026-a2-secure-tests
+      DB_HOST_PORT: 5432
+      BACKEND_HOST_PORT: 3000
+      FRONTEND_HOST_PORT: 5173
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Start secure application
+        run: docker compose -f compose.yaml -f compose.secure.yaml up -d --build
+      - name: Wait for secure backend
+        run: |
+          for attempt in {1..30}; do
+            curl --fail --silent http://localhost:3000/api/health && exit 0
+            sleep 2
+          done
+          docker compose -f compose.yaml -f compose.secure.yaml logs backend
+          exit 1
+      - name: Seed secure application
+        run: |
+          docker compose -f compose.yaml -f compose.secure.yaml exec -T backend npm run seed
+          docker compose -f compose.yaml -f compose.secure.yaml exec -T backend npm run seed:books
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install test dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Run secure integration tests
+        working-directory: backend
+        env:
+          SECURE_BASE_URL: http://localhost:3000
+        run: npm run test:integration:secure
+      - name: Stop secure application
+        if: always()
+        run: docker compose -f compose.yaml -f compose.secure.yaml down -v
+
+  vulnerable-integration:
+    name: Vulnerable integration tests
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: mec-ss-2026-a2-vulnerable-tests
+      DB_HOST_PORT: 55433
+      BACKEND_HOST_PORT: 3002
+      FRONTEND_HOST_PORT: 5174
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Start vulnerable application
+        run: docker compose -f compose.yaml -f compose.vulnerable.yaml up -d --build
+      - name: Wait for vulnerable backend
+        run: |
+          for attempt in {1..30}; do
+            curl --fail --silent http://localhost:3002/api/health && exit 0
+            sleep 2
+          done
+          docker compose -f compose.yaml -f compose.vulnerable.yaml logs backend
+          exit 1
+      - name: Seed vulnerable application
+        run: |
+          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed
+          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed:books
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install test dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Run vulnerable integration tests
+        working-directory: backend
+        env:
+          VULNERABLE_BASE_URL: http://localhost:3002
+        run: npm run test:integration:vulnerable
+      - name: Stop vulnerable application
+        if: always()
+        run: docker compose -f compose.yaml -f compose.vulnerable.yaml down -v

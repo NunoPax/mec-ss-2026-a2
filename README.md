@@ -1,6 +1,10 @@
 # MEC SS — Assignment 2
 
-This repo contains the React, Node.js, and PostgreSQL app for Assignment 2 of SS 2026/2027.
+This repo contains the React, Node.js, and PostgreSQL app for Assignment 2, Secure Software 2026/2027.
+
+# Developed by:
+
+- Nuno Paz — 2002019633
 
 The application has two Docker variants. The included Makefile commands use separate Compose projects and host ports, so both variants can run side by side:
 
@@ -115,3 +119,22 @@ GitHub Actions runs two security jobs in `.github/workflows/security.yml`:
 - OWASP ZAP performs a baseline dynamic scan against the vulnerable Docker variant.
 
 The vulnerable application is intentionally expected to produce findings. The workflow records the scan output without creating GitHub issues or failing only because an exercise is present.
+
+## Tests and linting
+
+Linting runs for the frontend and backend in `.github/workflows/lint.yml`. The test workflow runs backend unit tests, builds the frontend, and runs two integration journeys against each Docker variant.
+
+Run the unit tests locally:
+
+```sh
+cd backend
+npm ci
+npm test
+```
+
+The integration suites require the matching Compose variant to be running and seeded. From the backend directory, run:
+
+```sh
+SECURE_BASE_URL=http://localhost:3000 npm run test:integration:secure
+VULNERABLE_BASE_URL=http://localhost:3002 npm run test:integration:vulnerable
+```
