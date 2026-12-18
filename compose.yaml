@@ -23,6 +23,7 @@ services:
 
   backend:
     build: ./backend
+    command: ["npm", "run", "dev:bootstrap"]
     environment:
       NODE_ENV: development
       APP_VARIANT: ${APP_VARIANT:-secure}

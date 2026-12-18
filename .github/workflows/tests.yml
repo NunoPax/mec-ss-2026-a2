@@ -70,10 +70,6 @@ jobs:
           done
           docker compose -f compose.yaml -f compose.secure.yaml logs backend
           exit 1
-      - name: Seed secure application
-        run: |
-          docker compose -f compose.yaml -f compose.secure.yaml exec -T backend npm run seed
-          docker compose -f compose.yaml -f compose.secure.yaml exec -T backend npm run seed:books
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -113,10 +109,6 @@ jobs:
           done
           docker compose -f compose.yaml -f compose.vulnerable.yaml logs backend
           exit 1
-      - name: Seed vulnerable application
-        run: |
-          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed
-          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed:books
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

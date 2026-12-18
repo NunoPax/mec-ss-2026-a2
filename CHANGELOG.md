@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0] - 18-12-2026
+
+- Added Makefile targets for stopping, resetting, seeding, logging, and testing.
+- Documented the secure and vulnerable lifecycle commands, including database reset warnings.
+- Updated `make secure` and `make vulnerable` to start in the background, wait for the frontend, and open the browser automatically.
+
+## [1.4.0] - 18-12-2026
+
+- Made the vulnerable password input visible for demos and added the username to the application header.
+- Tuned the conatiner startup.
+- Resolved user seeding issue.
+- UI adjustments.
+
+## [1.3.0] - 18-12-2026
+
+- Added automatic idempotent user and book seeding to Docker Compose backend startup.
+- Updated CI and security workflows to test the self-contained Compose startup path.
+- Updated the run instructions so a fresh stack is ready for login without manual seed commands.
+
 ## [1.2.0] - 15-12-2026
 
 - Added individual student identification to the README.

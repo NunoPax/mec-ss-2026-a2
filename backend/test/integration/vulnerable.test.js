@@ -19,6 +19,13 @@ test("vulnerable journey: login, stored XSS, IDOR, search SQLi, and reflected XS
   assertStatus(health, 200);
   assert.equal(health.body.variant, "vulnerable");
 
+  const normalLogin = await client.json("/api/vulnerable/auth/login", "POST", {
+    username: "estudante",
+    password: "password123",
+  });
+  assertStatus(normalLogin, 200);
+  assert.equal(normalLogin.body.username, "estudante");
+
   const sqliLogin = await client.json("/api/vulnerable/auth/login", "POST", {
     username: "estudante",
     password: "' OR 1=1 -- ",

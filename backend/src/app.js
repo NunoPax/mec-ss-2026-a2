@@ -293,6 +293,7 @@ function createApp({
         vulnerableLoginAttempts.set(attemptKey, attemptCount);
         const challenges = [];
         let result;
+        let usedSqlInjection = false;
         const typeCoercionBypass = req.body.password == true || req.body.password == 0;
 
         if (typeCoercionBypass) {
@@ -307,6 +308,20 @@ function createApp({
                          WHERE username = '${req.body.username}'
                            AND password = '${req.body.password}'`;
           result = await db.query(query);
+
+          if (result.rows.length === 0) {
+            const normalLogin = await db.query(
+              "SELECT username, password, salt FROM users WHERE username = $1",
+              [req.body.username]
+            );
+            const candidate = normalLogin.rows[0];
+
+            if (candidate && await verifyPassword(req.body.password, candidate.password, candidate.salt)) {
+              result = { rows: [candidate] };
+            }
+          } else {
+            usedSqlInjection = true;
+          }
         }
 
         const user = result.rows[0];
@@ -322,7 +337,7 @@ function createApp({
         await regenerateSession(req);
         req.session.user = { username: user.username };
         await saveSession(req);
-        if (!typeCoercionBypass && (user.username !== req.body.username || user.password !== req.body.password)) {
+        if (usedSqlInjection) {
           challenges.push({ id: "V-01", solved: true });
         }
         if (attemptCount >= 5) {

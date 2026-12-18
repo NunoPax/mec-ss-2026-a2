@@ -33,10 +33,6 @@ jobs:
         uses: actions/checkout@v4
       - name: Start vulnerable application
         run: docker compose -f compose.yaml -f compose.vulnerable.yaml up -d --build
-      - name: Seed application data
-        run: |
-          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed
-          docker compose -f compose.yaml -f compose.vulnerable.yaml exec -T backend npm run seed:books
       - name: Wait for application
         run: |
           for attempt in $(seq 1 30); do
