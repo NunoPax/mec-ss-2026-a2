@@ -57,14 +57,16 @@ function LoginPage() {
   const dispatch = useDispatch();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [success, setSuccess] = useState("");
   const { error, status } = useSelector((state) => state.auth);
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setSuccess("");
     const result = await dispatch(loginUser({ username, password }));
 
     if (loginUser.fulfilled.match(result)) {
-      navigate("/home", { replace: true });
+      setSuccess(`Signed in as ${result.payload.username}`);
     }
   }
 
@@ -72,9 +74,10 @@ function LoginPage() {
     <Container maxWidth="xs">
       <Box component="form" onSubmit={handleSubmit} sx={{ mt: 8, display: "grid", gap: 2 }}>
         <Typography component="h1" variant="h4" gutterBottom>
-          Sign in
+          Secure sign in
         </Typography>
         {error && <Alert severity="error">{error}</Alert>}
+        {success && <Alert severity="success">{success}</Alert>}
         <TextField
           label="Username"
           value={username}
@@ -95,6 +98,11 @@ function LoginPage() {
         <Button type="submit" variant="contained" disabled={status === "loading"}>
           {status === "loading" ? <CircularProgress size={24} color="inherit" /> : "Sign in"}
         </Button>
+        {success && (
+          <Button onClick={() => navigate("/home", { replace: true })} variant="outlined">
+            Continue to app
+          </Button>
+        )}
       </Box>
     </Container>
   );
@@ -155,9 +163,6 @@ function VulnerableLoginPage() {
         <Typography component="h1" variant="h4" gutterBottom>
           Vulnerable sign in
         </Typography>
-        <Typography color="text.secondary">
-          Exercise V-01: SQL injection authentication bypass.
-        </Typography>
         {error && <Alert severity="error">{error}</Alert>}
         {success && <Alert severity="success">{success}</Alert>}
         <TextField
@@ -170,7 +175,7 @@ function VulnerableLoginPage() {
         />
         <TextField
           label="Password"
-          type="password"
+          type="text"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="current-password"
@@ -185,9 +190,6 @@ function VulnerableLoginPage() {
             Continue to app
           </Button>
         )}
-        <Button onClick={() => navigate("/security")} variant="text">
-          Back to security exercises
-        </Button>
       </Box>
     </Container>
   );
@@ -197,15 +199,16 @@ function AppHeader() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useSelector((state) => state.auth);
   const currentPage = {
     "/messages": "Messages",
-    "/vulnerable/messages": "Vulnerable Messages",
-    "/vulnerable/messages/idor": "Vulnerable Message Access",
+    "/vulnerable/messages": "Messages",
+    "/vulnerable/messages/idor": "Message Access",
     "/books": "Books",
-    "/vulnerable/books": "Vulnerable Books",
-    "/vulnerable/admin": "Vulnerable Administration",
+    "/vulnerable/books": "Books",
+    "/vulnerable/admin": "Administration",
     "/reviews": "Book Reviews",
-    "/vulnerable/reviews": "Vulnerable Book Reviews",
+    "/vulnerable/reviews": "Book Reviews",
     "/security": "Security",
   }[location.pathname];
 
@@ -220,6 +223,9 @@ function AppHeader() {
         <Toolbar>
           <Typography component="div" sx={{ flexGrow: 1, fontWeight: 600 }}>
             Magnifique App
+          </Typography>
+          <Typography component="div" sx={{ mr: 2 }}>
+            Signed in as: {user.username}
           </Typography>
           <Button color="inherit" onClick={handleLogout}>
             Logout
@@ -266,19 +272,22 @@ function HomePage() {
       <Typography component="h1" variant="h4" gutterBottom>
         Welcome, {user.username}
       </Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>
+        {isVulnerableVariant ? "Vulnerable variant" : "Secure variant"}
+      </Typography>
       {isVulnerableVariant ? (
         <>
           <Button onClick={() => navigate("/vulnerable/messages")} variant="contained" sx={{ mr: 2 }}>
-            Vulnerable messages
+            Messages
           </Button>
           <Button onClick={() => navigate("/vulnerable/books")} variant="contained" sx={{ mr: 2 }}>
-            Vulnerable books
+            Books
           </Button>
           <Button onClick={() => navigate("/vulnerable/reviews")} variant="contained" sx={{ mr: 2 }}>
-            Vulnerable reviews
+            Reviews
           </Button>
           <Button onClick={() => navigate("/vulnerable/admin")} variant="contained" sx={{ mr: 2 }}>
-            Vulnerable admin
+            Administration
           </Button>
         </>
       ) : (
@@ -294,9 +303,11 @@ function HomePage() {
           </Button>
         </>
       )}
-      <Button onClick={() => navigate("/security")} variant="contained">
-        Security
-      </Button>
+      {!isVulnerableVariant && (
+        <Button onClick={() => navigate("/security")} variant="contained">
+          Security
+        </Button>
+      )}
     </Container>
   );
 }
@@ -395,11 +406,8 @@ function VulnerableMessagesPage() {
   return (
     <Container maxWidth="sm" sx={{ py: 6 }}>
       <Typography component="h1" variant="h4" gutterBottom>
-        Vulnerable messages
+        Messages
       </Typography>
-      <Alert severity="warning" sx={{ mb: 3 }}>
-        Exercise V-02: stored cross-site scripting.
-      </Alert>
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField
@@ -458,13 +466,10 @@ function VulnerableMessageAccessPage() {
   return (
     <Container maxWidth="sm" sx={{ py: 6 }}>
       <Typography component="h1" variant="h4" gutterBottom>
-        Vulnerable message access
+        Message access
       </Typography>
-      <Alert severity="warning" sx={{ mb: 3 }}>
-        Exercise V-05: insecure direct object reference.
-      </Alert>
       <Typography color="text.secondary" sx={{ mb: 3 }}>
-        Try message ID 1. The vulnerable endpoint does not check whether the message belongs to you.
+        Try message ID 1. Ownership is not checked for this request.
       </Typography>
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {accessError && <Alert severity="error">{accessError}</Alert>}
@@ -621,11 +626,8 @@ function VulnerableBooksPage() {
   return (
     <Container maxWidth="md" sx={{ py: 6 }}>
       <Typography component="h1" variant="h4" gutterBottom>
-        Vulnerable book search
+        Book search
       </Typography>
-      <Alert severity="warning" sx={{ mb: 3 }}>
-        Exercise V-03: SQL injection in dynamic search conditions.
-      </Alert>
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <Autocomplete
@@ -721,11 +723,8 @@ function VulnerableAdministrationPage() {
   return (
     <Container maxWidth="sm" sx={{ py: 6 }}>
       <Typography component="h1" variant="h4" gutterBottom>
-        Vulnerable administration
+        Administration
       </Typography>
-      <Alert severity="warning" sx={{ mb: 3 }}>
-        Exercise V-08: the endpoint does not enforce administrator authorization.
-      </Alert>
       {status === "loading" ? <CircularProgress /> : <Alert severity={status === "failed" ? "error" : "success"}>{message}</Alert>}
       <Button onClick={loadAdministration} variant="outlined" sx={{ mt: 2 }}>
         Request administration area
@@ -764,13 +763,8 @@ function ReviewsPage() {
   return (
     <Container maxWidth="md" sx={{ py: 6 }}>
       <Typography component="h1" variant="h4" gutterBottom>
-        {isVulnerableVariant ? "Vulnerable book reviews" : "Book reviews"}
+        Book reviews
       </Typography>
-      {isVulnerableVariant && (
-        <Alert severity="warning" sx={{ mb: 3 }}>
-          Exercise V-09: a stored review is later used in an unsafe SQL query.
-        </Alert>
-      )}
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField

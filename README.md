@@ -16,7 +16,17 @@ For shorter commands, use the included Makefile:
 ```sh
 make secure
 make vulnerable
-make stop
+make secure-stop
+make vulnerable-stop
+```
+
+The start targets open the corresponding frontend URL automatically.
+
+Use the log targets when you want to follow container output:
+
+```sh
+make secure-logs
+make vulnerable-logs
 ```
 
 ## Requirements
@@ -32,12 +42,13 @@ From the repository root:
 make secure
 ```
 
-Open the frontend at [http://localhost:5173](http://localhost:5173). 
+This starts the secure stack in the background and opens
+[http://localhost:5173](http://localhost:5173) automatically.
 
-To stop the secure variant directly:
+To stop the secure variant:
 
 ```sh
-docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml down
+make secure-stop
 ```
 
 ## Run the vulnerable app
@@ -48,39 +59,48 @@ Run the vulnerable variant with:
 make vulnerable
 ```
 
-Open the frontend at [http://localhost:5174](http://localhost:5174).
+This starts the vulnerable stack in the background and opens
+[http://localhost:5174](http://localhost:5174) automatically.
 
 Stop the vulnerable variant with:
 
 ```sh
-docker compose -p mec-ss-2026-a2-vulnerable -f compose.yaml -f compose.vulnerable.yaml down
+make vulnerable-stop
+```
+
+On Linux, where the browser command is usually `xdg-open`, override the
+default macOS browser command as follows:
+
+```sh
+BROWSER=xdg-open make secure
 ```
 
 The secure variant uses host ports `5173`, `3000`, and `5432` for the frontend, backend, and database. The vulnerable variant uses `5174`, `3002`, and `55433`. Container-to-container ports remain `5173`, `3000`, and `5432`.
 
-To remove the database volume and recreate the database from the schema, use `down -v`. This will delete the local database data:
+To remove a variant's database volume and recreate the database from the schema, use the matching reset target. This deletes that variant's local database data:
 
 ```sh
-docker compose -p mec-ss-2026-a2-vulnerable -f compose.yaml -f compose.vulnerable.yaml down -v
+make secure-reset
+make vulnerable-reset
 ```
 
 ## Credentials
 
-The seeded demo account is:
+The Compose startup automatically seeds the demo account and the sample books. The seeded demo account is:
 
 ```text
 Username: estudante
 Password: password123
 ```
 
-After the selected variant is running, the seed commands can be executed inside the backend container:
+The seed commands can also be run manually after the matching variant is running:
 
 ```sh
-docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml exec backend npm run seed
-docker compose -p mec-ss-2026-a2-secure -f compose.yaml -f compose.secure.yaml exec backend npm run seed:books
+make secure-seed
+make vulnerable-seed
 ```
 
-For the vulnerable variant, replace `mec-ss-2026-a2-secure` and `compose.secure.yaml` with `mec-ss-2026-a2-vulnerable` and `compose.vulnerable.yaml`.
+The backend startup already performs both seed operations automatically.
 
 ## Application routes
 
@@ -91,7 +111,6 @@ For the secure variant:
 - `/messages` — secure message submission and listing
 - `/books` — secure book search with autocomplete
 - `/reviews` — secure book reviews
-- `/security` — security exercise register
 
 For vulnerable variant:
 
@@ -102,7 +121,10 @@ For vulnerable variant:
 - `/vulnerable/books` — book-search SQL injection exercise
 - `/vulnerable/reviews` — second-order SQL injection exercise
 - `/vulnerable/admin` — missing authorization exercise
-- `/security` — security exercise register
+
+Shared supporting route:
+
+- `/security` — security exercise register; this page tracks evidence progress and is separate from the assignment functionalities.
 
 
 ## Security exercises
@@ -127,14 +149,12 @@ Linting runs for the frontend and backend in `.github/workflows/lint.yml`. The t
 Run the unit tests locally:
 
 ```sh
-cd backend
-npm ci
-npm test
+make test
 ```
 
-The integration suites require the matching Compose variant to be running and seeded. From the backend directory, run:
+The integration suites require the matching Compose variant to be running and seeded. From the repository root, run:
 
 ```sh
-SECURE_BASE_URL=http://localhost:3000 npm run test:integration:secure
-VULNERABLE_BASE_URL=http://localhost:3002 npm run test:integration:vulnerable
+make integration-secure
+make integration-vulnerable
 ```
