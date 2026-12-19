@@ -22,7 +22,9 @@ DROP TABLE IF EXISTS books;
 CREATE TABLE users (
     username    VARCHAR( 32)    primary key,
     password    VARCHAR(512)    NOT NULL,
-    salt        VARCHAR(512)    NOT NULL
+    salt        VARCHAR(512)    NOT NULL,
+    totp_secret VARCHAR(128)    NOT NULL,
+    role        VARCHAR(16)     NOT NULL DEFAULT 'user'
 );
 
 

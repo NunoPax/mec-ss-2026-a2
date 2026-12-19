@@ -19,10 +19,10 @@ function parsePort(value, name = "PORT") {
 }
 
 function getConfig(environment = process.env) {
-  const appVariant = environment.APP_VARIANT || "secure";
+  const appVariant = environment.APP_VARIANT || "combined";
 
-  if (!['secure', 'vulnerable'].includes(appVariant)) {
-    throw new Error("APP_VARIANT must be secure or vulnerable");
+  if (!['secure', 'vulnerable', 'combined'].includes(appVariant)) {
+    throw new Error("APP_VARIANT must be secure, vulnerable, or combined");
   }
 
   return {

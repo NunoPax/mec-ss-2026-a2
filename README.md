@@ -1,130 +1,66 @@
 # MEC SS — Assignment 2
 
-This repo contains the React, Node.js, and PostgreSQL app for Assignment 2, Secure Software 2026/2027.
+Secure Software 2026/2027 implementation by **Nuno Paz — 2002019633**.
 
-# Developed by:
+The application uses one React frontend with MUI, one Node.js/Express backend, and one
+PostgreSQL database. The vulnerable and secure implementations are presented
+together and run in the same Docker Compose stack.
 
-- Nuno Paz — 2002019633
+## Start the application
 
-The application has two Docker variants. The included Makefile commands use separate Compose projects and host ports, so both variants can run side by side:
-
-- **Secure** — exposes the protected implementations.
-- **Vulnerable** — exposes the intentionally vulnerable implementations used for the security exercises.
-
-For shorter commands, use the included Makefile:
+Requirements: Docker Desktop or Docker Engine with Docker Compose v2.
 
 ```sh
-make secure
-make vulnerable
-make secure-stop
-make vulnerable-stop
+make run
 ```
 
-The start targets open the corresponding frontend URL automatically.
+This builds and starts the database, backend, and frontend, waits for the
+frontend, and opens <http://localhost:5173>.
+The backend startup also performs the user and book database seeding automatically.
 
-Use the log targets when you want to follow container output:
+
+The main lifecycle commands are:
 
 ```sh
-make secure-logs
-make vulnerable-logs
+make run-stop      # stop the application
+make run-logs      # follow container logs
+make run-seed      # rerun the demo data seed
+make run-reset     # recreate the database volume
+make stop          # stop all Compose modes
 ```
 
-## Requirements
+The reset command removes the local PostgreSQL volume.
 
-- Docker Desktop or Docker Engine
-- Docker Compose v2 (`docker compose`)
+## Demo account
 
-## Run the secure app
-
-From the repository root:
-
-```sh
-make secure
-```
-
-This starts the secure stack in the background and opens
-[http://localhost:5173](http://localhost:5173) automatically.
-
-To stop the secure variant:
-
-```sh
-make secure-stop
-```
-
-## Run the vulnerable app
-
-Run the vulnerable variant with:
-
-```sh
-make vulnerable
-```
-
-This starts the vulnerable stack in the background and opens
-[http://localhost:5174](http://localhost:5174) automatically.
-
-Stop the vulnerable variant with:
-
-```sh
-make vulnerable-stop
-```
-
-On Linux, where the browser command is usually `xdg-open`, override the
-default macOS browser command as follows:
-
-```sh
-BROWSER=xdg-open make secure
-```
-
-The secure variant uses host ports `5173`, `3000`, and `5432` for the frontend, backend, and database. The vulnerable variant uses `5174`, `3002`, and `55433`. Container-to-container ports remain `5173`, `3000`, and `5432`.
-
-To remove a variant's database volume and recreate the database from the schema, use the matching reset target. This deletes that variant's local database data:
-
-```sh
-make secure-reset
-make vulnerable-reset
-```
-
-## Credentials
-
-The Compose startup automatically seeds the demo account and the sample books. The seeded demo account is:
+The Compose startup automatically seeds the demo account and the sample books:
 
 ```text
 Username: estudante
 Password: password123
 ```
 
-The seed commands can also be run manually after the matching variant is running:
-
-```sh
-make secure-seed
-make vulnerable-seed
-```
-
-The backend startup already performs both seed operations automatically.
+The secure login includes the MFA challenge. After the
+password is accepted, use the secret with an authenticator app like Google Authenticator.
+The seeded setup secret is `JBSWY3DPEHPK3PXP`.
 
 ## Application routes
 
-For the secure variant:
+After login, the combined UI provides:
 
-- `/login` — secure login
-- `/home` — application home page
-- `/messages` — secure message submission and listing
-- `/books` — secure book search with autocomplete
-- `/reviews` — secure book reviews
+- `/login` — vulnerable and secure authentication forms;
+- `/home` — application home page;
+- `/messages` — vulnerable and correct message forms followed by one shared output;
+- `/books` — vulnerable and correct advanced book-search forms displayed side by side;
+- `/reviews` — the additional review functionality;
+- `/admin` — secure user administration, blocked for the normal `estudante` account;
+- `/vulnerable/admin` — vulnerable administration with user creation;
+- `/security` — local exercise progress register.
 
-For vulnerable variant:
 
-- `/vulnerable/login` — vulnerable login exercises
-- `/home` — vulnerable-variant home page
-- `/vulnerable/messages` — stored XSS exercise
-- `/vulnerable/messages/idor` — insecure direct object reference exercise
-- `/vulnerable/books` — book-search SQL injection exercise
-- `/vulnerable/reviews` — second-order SQL injection exercise
-- `/vulnerable/admin` — missing authorization exercise
-
-Shared supporting route:
-
-- `/security` — security exercise register; this page tracks evidence progress and is separate from the assignment functionalities.
+In combined mode, the Administration button opens the route matching the login
+form that was used: secure login opens `/admin`, while vulnerable login opens
+`/vulnerable/admin`. Log out before switching between the two login flows.
 
 
 ## Security exercises
@@ -140,21 +76,19 @@ GitHub Actions runs two security jobs in `.github/workflows/security.yml`:
 - Semgrep performs static analysis with its automatic ruleset.
 - OWASP ZAP performs a baseline dynamic scan against the vulnerable Docker variant.
 
-The vulnerable application is intentionally expected to produce findings. The workflow records the scan output without creating GitHub issues or failing only because an exercise is present.
+Both jobs upload artifacts named `semgrep-results` and
+`zap-results` that you can download.
 
-## Tests and linting
 
-Linting runs for the frontend and backend in `.github/workflows/lint.yml`. The test workflow runs backend unit tests, builds the frontend, and runs two integration journeys against each Docker variant.
+## Local checks
 
-Run the unit tests locally:
+GitHub Actions runs frontend and backend linting, backend unit tests, the
+frontend build, secure and vulnerable integration journeys, Semgrep, and an
+OWASP ZAP baseline scan. Isolated Compose overlays are used internally by the
+automated jobs; the combined stack above is the normal manual environment.
 
 ```sh
 make test
-```
-
-The integration suites require the matching Compose variant to be running and seeded. From the repository root, run:
-
-```sh
 make integration-secure
 make integration-vulnerable
 ```

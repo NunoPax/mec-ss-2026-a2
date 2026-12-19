@@ -67,6 +67,28 @@ const books = [
     recommendation: 10,
     description: "A novel about love, family, society, and the consequences of personal choices.",
   },
+  {
+    title: "The Silmarillion",
+    authors: "J. R. R. Tolkien",
+    category: "Fantasy",
+    price: 18.5,
+    bookDate: "1977-09-15",
+    keywords: "Middle-earth; mythology; fantasy",
+    notes: "The mythology of Middle-earth.",
+    recommendation: 9,
+    description: "A collection of legends describing the creation and history of Tolkien's imagined world.",
+  },
+  {
+    title: "The Shadow of What We Were",
+    authors: "Luís Sepúlveda",
+    category: "Fiction",
+    price: 14.5,
+    bookDate: "2009-01-01",
+    keywords: "memory; friendship; fiction",
+    notes: "A contemporary novel about memory and friendship.",
+    recommendation: 8,
+    description: "Former political militants reunite in Santiago and confront the distance between their past and present.",
+  },
 ];
 
 async function seedBooks() {

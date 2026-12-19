@@ -18,7 +18,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Run Semgrep
-        run: semgrep scan --config auto
+        continue-on-error: true
+        run: semgrep scan --config auto --json --output semgrep-results.json
+      - name: Upload Semgrep results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-results
+          path: semgrep-results.json
+          if-no-files-found: warn
 
   zap:
     name: OWASP ZAP baseline scan
@@ -49,6 +57,17 @@ jobs:
           target: http://localhost:5174
           allow_issue_writing: false
           fail_action: false
+      - name: Upload OWASP ZAP results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-results
+          path: |
+            report_html.html
+            report_md.md
+            report_xml.xml
+            zap.out
+          if-no-files-found: warn
       - name: Stop vulnerable application
         if: always()
         run: docker compose -f compose.yaml -f compose.vulnerable.yaml down -v

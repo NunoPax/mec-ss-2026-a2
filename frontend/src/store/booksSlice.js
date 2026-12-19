@@ -28,7 +28,7 @@ export const searchBooks = createAsyncThunk(
       const params = new URLSearchParams();
 
       for (const [name, value] of Object.entries(filters)) {
-        if (value.trim()) {
+        if (typeof value === "string" && value.trim()) {
           params.set(name, value.trim());
         }
       }
