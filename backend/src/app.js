@@ -4,8 +4,9 @@ const express = require("express");
 const morgan = require("morgan");
 const { requireAuth } = require("./auth");
 const { AppError, errorHandler, notFoundHandler } = require("./errors");
-const { verifyPassword } = require("./passwords");
+const { hashPassword, verifyPassword } = require("./passwords");
 const { createSessionMiddleware, sessionCookieName } = require("./session");
+const { verifyTotp } = require("./totp");
 const { validateBody } = require("./validation");
 
 const loginSchema = {
@@ -18,6 +19,10 @@ const vulnerableLoginSchema = {
   password: { required: true, maxLength: 512 },
 };
 
+const twoFactorSchema = {
+  code: { required: true, type: "string", maxLength: 6 },
+};
+
 const messageSchema = {
   message: { required: true, type: "string", maxLength: 256, trim: true },
 };
@@ -26,6 +31,37 @@ const reviewSchema = {
   bookId: { required: true, type: "string", maxLength: 16 },
   review: { required: true, type: "string", maxLength: 256, trim: true },
 };
+
+const userSchema = {
+  username: { required: true, type: "string", maxLength: 32, trim: true },
+  password: { required: true, type: "string", maxLength: 512, trim: true },
+};
+
+const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function createTotpSecret() {
+  let secret = "";
+  const randomBytes = crypto.randomBytes(20);
+
+  for (const byte of randomBytes) {
+    secret += base32Alphabet[byte % base32Alphabet.length];
+  }
+
+  return secret;
+}
+
+async function insertUser(db, username, plainPassword) {
+  const { password, salt } = await hashPassword(plainPassword);
+  const totpSecret = createTotpSecret();
+  const result = await db.query(
+    `INSERT INTO users (username, password, salt, totp_secret, role)
+     VALUES ($1, $2, $3, $4, 'user')
+     RETURNING username, role`,
+    [username.trim(), password, salt, totpSecret]
+  );
+
+  return { ...result.rows[0], totpSecret };
+}
 
 function regenerateSession(request) {
   return new Promise((resolve, reject) => {
@@ -122,6 +158,21 @@ function buildBookFilters(query) {
   const filters = [];
   const values = [];
 
+  function addValue(value) {
+    values.push(value);
+    return `$${values.length}`;
+  }
+
+  function addTextSearch(term, searchColumns, match) {
+    const terms = match === "exact" ? [term] : term.split(/\s+/).filter(Boolean);
+    const groups = terms.map((word) => {
+      const placeholders = searchColumns.map((column) => `${column} ILIKE ${addValue(`%${word}%`)}`);
+      return `(${placeholders.join(" OR ")})`;
+    });
+
+    filters.push(`(${groups.join(match === "any" ? " OR " : " AND ")})`);
+  }
+
   for (const [parameter, column] of Object.entries(columns)) {
     const value = query[parameter];
 
@@ -143,9 +194,79 @@ function buildBookFilters(query) {
     filters.push(`${column} ILIKE $${values.length}`);
   }
 
+  if (query.searchFor !== undefined) {
+    if (typeof query.searchFor !== "string" || query.searchFor.length > 128) {
+      throw new AppError(400, "searchFor must be a string with at most 128 characters");
+    }
+
+    if (query.searchFor.trim()) {
+      const withinColumns = {
+        title: ["title"],
+        authors: ["authors"],
+        category: ["category"],
+        keywords: ["keywords"],
+        anywhere: ["title", "authors", "category", "keywords", "description"],
+      };
+      const within = query.within || "anywhere";
+      const match = query.match || "any";
+
+      if (!withinColumns[within] || !["any", "all", "exact"].includes(match)) {
+        throw new AppError(400, "Invalid advanced search option");
+      }
+
+      addTextSearch(query.searchFor.trim(), withinColumns[within], match);
+    }
+  }
+
+  const numericFilters = [
+    ["priceMin", ">=", "price"],
+    ["priceMax", "<=", "price"],
+  ];
+
+  for (const [parameter, operator, column] of numericFilters) {
+    const value = query[parameter];
+
+    if (value === undefined || value === "") {
+      continue;
+    }
+
+    if (typeof value !== "string" || !/^\d+(\.\d{1,2})?$/.test(value)) {
+      throw new AppError(400, `${parameter} must be a non-negative number`);
+    }
+
+    filters.push(`${column} ${operator} ${addValue(Number(value))}`);
+  }
+
+  for (const [parameter, operator] of [["dateFrom", ">="], ["dateTo", "<="]]) {
+    const value = query[parameter];
+
+    if (value === undefined || value === "") {
+      continue;
+    }
+
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new AppError(400, `${parameter} must be a valid date`);
+    }
+
+    filters.push(`book_date ${operator} ${addValue(value)}`);
+  }
+
+  const sortColumns = {
+    relevance: "book_id DESC",
+    title: "title ASC",
+    author: "authors ASC",
+    price: "price ASC",
+    date: "book_date DESC",
+  };
+
+  if (query.sort !== undefined && !sortColumns[query.sort]) {
+    throw new AppError(400, "Invalid sort option");
+  }
+
   return {
     clause: filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "",
     values,
+    orderBy: sortColumns[query.sort || "relevance"],
   };
 }
 
@@ -158,6 +279,19 @@ function buildVulnerableBookFilters(query) {
   };
   const filters = [];
   let injectionAttempt = false;
+
+  function addRawTextSearch(term, searchColumns, match) {
+    const terms = match === "exact" ? [term] : term.split(/\s+/).filter(Boolean);
+    const groups = terms.map((word) => {
+      if (word.includes("'") || word.includes("--")) {
+        injectionAttempt = true;
+      }
+
+      return `(${searchColumns.map((column) => `${column} ILIKE '%${word}%'`).join(" OR ")})`;
+    });
+
+    filters.push(`(${groups.join(match === "any" ? " OR " : " AND ")})`);
+  }
 
   for (const [parameter, column] of Object.entries(columns)) {
     const value = query[parameter];
@@ -183,15 +317,58 @@ function buildVulnerableBookFilters(query) {
     filters.push(`${column} ILIKE '%${term}%'`);
   }
 
+  if (query.searchFor !== undefined && typeof query.searchFor === "string" && query.searchFor.trim()) {
+    const withinColumns = {
+      title: ["title"],
+      authors: ["authors"],
+      category: ["category"],
+      keywords: ["keywords"],
+      anywhere: ["title", "authors", "category", "keywords", "description"],
+    };
+    const within = query.within || "anywhere";
+    const match = query.match || "any";
+
+    if (!withinColumns[within] || !["any", "all", "exact"].includes(match)) {
+      throw new AppError(400, "Invalid advanced search option");
+    }
+
+    addRawTextSearch(query.searchFor.trim(), withinColumns[within], match);
+  }
+
+  for (const [parameter, operator] of [["priceMin", ">="], ["priceMax", "<="]]) {
+    const value = query[parameter];
+
+    if (value !== undefined && value !== "") {
+      filters.push(`price ${operator} ${value}`);
+    }
+  }
+
+  for (const [parameter, operator] of [["dateFrom", ">="], ["dateTo", "<="]]) {
+    const value = query[parameter];
+
+    if (value !== undefined && value !== "") {
+      filters.push(`book_date ${operator} '${value}'`);
+    }
+  }
+
+  const sortColumns = {
+    relevance: "book_id DESC",
+    title: "title ASC",
+    author: "authors ASC",
+    price: "price ASC",
+    date: "book_date DESC",
+  };
+
   return {
     clause: filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "",
     injectionAttempt,
+    orderBy: sortColumns[query.sort || "relevance"] || "book_id DESC",
   };
 }
 
 function variantOnly(currentVariant, expectedVariant) {
   return (_req, _res, next) => {
-    if (currentVariant !== expectedVariant) {
+    if (currentVariant !== expectedVariant && currentVariant !== "combined") {
       next(new AppError(404, "Route not found"));
       return;
     }
@@ -226,7 +403,7 @@ function createApp({
   }
 
   function requireAdmin(req, _res, next) {
-    if (req.session.user.username !== "admin") {
+    if (req.session.user.role !== "admin") {
       next(new AppError(403, "Administrator access required"));
       return;
     }
@@ -260,7 +437,7 @@ function createApp({
     async (req, res, next) => {
       try {
         const result = await db.query(
-          "SELECT username, password, salt FROM users WHERE username = $1",
+          "SELECT username, password, salt, role FROM users WHERE username = $1",
           [req.body.username]
         );
         const user = result.rows[0];
@@ -271,9 +448,46 @@ function createApp({
         }
 
         await regenerateSession(req);
-        req.session.user = { username: user.username };
+        req.session.pendingTwoFactorUsername = user.username;
+        req.session.pendingTwoFactorExpiresAt = Date.now() + 5 * 60 * 1000;
         await saveSession(req);
-        res.json({ username: user.username });
+        res.json({ twoFactorRequired: true, username: user.username });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.post(
+    "/api/auth/2fa/verify",
+    secureOnly,
+    validateBody(twoFactorSchema),
+    async (req, res, next) => {
+      try {
+        const username = req.session.pendingTwoFactorUsername;
+        const expiresAt = req.session.pendingTwoFactorExpiresAt;
+
+        if (!username || !expiresAt || expiresAt < Date.now()) {
+          next(new AppError(401, "Two-factor verification is not pending"));
+          return;
+        }
+
+        const result = await db.query(
+          "SELECT username, totp_secret, role FROM users WHERE username = $1",
+          [username]
+        );
+        const user = result.rows[0];
+
+        if (!user?.totp_secret || !verifyTotp(req.body.code, user.totp_secret)) {
+          next(new AppError(401, "Invalid or expired verification code"));
+          return;
+        }
+
+        await regenerateSession(req);
+        req.session.user = { username: user.username, role: user.role };
+        req.session.loginVariant = "secure";
+        await saveSession(req);
+        res.json({ username: user.username, loginVariant: "secure" });
       } catch (error) {
         next(error);
       }
@@ -298,12 +512,12 @@ function createApp({
 
         if (typeCoercionBypass) {
           result = await db.query(
-            "SELECT username, password FROM users WHERE username = $1",
+            "SELECT username, password, role FROM users WHERE username = $1",
             [req.body.username]
           );
           challenges.push({ id: "V-04", solved: true });
         } else {
-          const query = `SELECT username, password
+          const query = `SELECT username, password, role
                          FROM users
                          WHERE username = '${req.body.username}'
                            AND password = '${req.body.password}'`;
@@ -311,7 +525,7 @@ function createApp({
 
           if (result.rows.length === 0) {
             const normalLogin = await db.query(
-              "SELECT username, password, salt FROM users WHERE username = $1",
+              "SELECT username, password, salt, role FROM users WHERE username = $1",
               [req.body.username]
             );
             const candidate = normalLogin.rows[0];
@@ -335,7 +549,8 @@ function createApp({
         }
 
         await regenerateSession(req);
-        req.session.user = { username: user.username };
+        req.session.user = { username: user.username, role: user.role };
+        req.session.loginVariant = "vulnerable";
         await saveSession(req);
         if (usedSqlInjection) {
           challenges.push({ id: "V-01", solved: true });
@@ -345,7 +560,7 @@ function createApp({
         }
 
         const redirect = typeof req.body.redirect === "string" ? req.body.redirect : null;
-        res.json({ username: user.username, challenges, redirect });
+        res.json({ username: user.username, challenges, redirect, loginVariant: "vulnerable" });
       } catch (error) {
         next(error);
       }
@@ -353,7 +568,7 @@ function createApp({
   );
 
   app.get("/api/auth/me", requireAuth, (req, res) => {
-    res.json(req.session.user);
+    res.json({ ...req.session.user, loginVariant: req.session.loginVariant || null });
   });
 
   app.get("/api/auth/csrf-token", secureOnly, requireAuth, async (req, res, next) => {
@@ -490,12 +705,54 @@ function createApp({
   });
 
   app.get("/api/admin", secureOnly, requireAuth, requireAdmin, (_req, res) => {
-    res.json({ area: "administration", message: "Secure administrator area" });
+    res.json({ area: "administration", message: "Secure administrator area", canManageUsers: true });
   });
 
+  app.post(
+    "/api/admin/users",
+    secureOnly,
+    requireAuth,
+    requireAdmin,
+    requireCsrfToken,
+    validateBody(userSchema),
+    async (req, res, next) => {
+      try {
+        const user = await insertUser(db, req.body.username, req.body.password);
+        res.status(201).json(user);
+      } catch (error) {
+        if (error.code === "23505") {
+          next(new AppError(409, "Username already exists"));
+          return;
+        }
+
+        next(error);
+      }
+    }
+  );
+
   app.get("/api/vulnerable/admin", vulnerableOnly, requireAuth, (_req, res) => {
-    res.json({ area: "administration", message: "Vulnerable administrator area", challenges: [{ id: "V-08", solved: true }] });
+    res.json({ area: "administration", message: "Vulnerable administrator area", canManageUsers: true, challenges: [{ id: "V-08", solved: true }] });
   });
+
+  app.post(
+    "/api/vulnerable/admin/users",
+    vulnerableOnly,
+    requireAuth,
+    validateBody(userSchema),
+    async (req, res, next) => {
+      try {
+        const user = await insertUser(db, req.body.username, req.body.password);
+        res.status(201).json({ ...user, challenges: [{ id: "V-08", solved: true }] });
+      } catch (error) {
+        if (error.code === "23505") {
+          next(new AppError(409, "Username already exists"));
+          return;
+        }
+
+        next(error);
+      }
+    }
+  );
 
   app.get("/api/reviews", secureOnly, requireAuth, async (req, res, next) => {
     try {
@@ -592,7 +849,7 @@ function createApp({
 
   app.get("/api/books/search", secureOnly, requireAuth, async (req, res, next) => {
     try {
-      const { clause, values } = buildBookFilters(req.query);
+      const { clause, values, orderBy } = buildBookFilters(req.query);
       const limit = parsePaginationValue(req.query.limit, "limit", 20, 50);
       const offset = parsePaginationValue(req.query.offset, "offset", 0, 10000);
       const dataValues = [...values, limit, offset];
@@ -605,7 +862,7 @@ function createApp({
                   description, keywords, notes, recomendation AS recommendation
            FROM books
            ${clause}
-           ORDER BY book_id DESC
+           ORDER BY ${orderBy}
            LIMIT $${limitParameter} OFFSET $${offsetParameter}`,
           dataValues
         ),
@@ -625,8 +882,10 @@ function createApp({
 
   app.get("/api/vulnerable/books/search", vulnerableOnly, requireAuth, async (req, res, next) => {
     try {
-      const { clause, injectionAttempt } = buildVulnerableBookFilters(req.query);
-      const reflectedTerm = typeof req.query.title === "string" ? req.query.title : "";
+      const { clause, injectionAttempt, orderBy } = buildVulnerableBookFilters(req.query);
+      const reflectedTerm = typeof req.query.title === "string"
+        ? req.query.title
+        : typeof req.query.searchFor === "string" ? req.query.searchFor : "";
       const limit = parsePaginationValue(req.query.limit, "limit", 20, 50);
       const offset = parsePaginationValue(req.query.offset, "offset", 0, 10000);
       const query = `
@@ -634,7 +893,7 @@ function createApp({
                description, keywords, notes, recomendation AS recommendation
         FROM books
         ${clause}
-        ORDER BY book_id DESC
+        ORDER BY ${orderBy}
         LIMIT ${limit} OFFSET ${offset}`;
       const countQuery = `SELECT COUNT(*)::integer AS total FROM books ${clause}`;
       const [booksResult, countResult] = await Promise.all([

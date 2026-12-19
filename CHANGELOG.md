@@ -1,10 +1,25 @@
 # Changelog
 
+## [1.8.0] - 19-12-2026
+
+
+- Keep the same `estudante` account usable for both demonstrations while requiring logout before switching login flows.
+- Added an `Any time` option to book search so date filters can be optional.
+- Added a secure administration page that blocks user creation for `estudante` while retaining the vulnerable admin access.
+- Matched everything to the assignment prototype with vulnerable and secure apps side by side.
+- Added the MFA challenge.
+
 ## [1.5.0] - 18-12-2026
 
 - Added Makefile targets for stopping, resetting, seeding, logging, and testing.
 - Documented the secure and vulnerable lifecycle commands, including database reset warnings.
 - Updated `make secure` and `make vulnerable` to start in the background, wait for the frontend, and open the browser automatically.
+- Changed `make both` to start one shared Compose stack and one comparison UI, with vulnerable and secure forms available together.
+- Added the optional TOTP two-factor authentication challenge to the secure login.
+- Added a seeded demo TOTP secret and backend verification tests.
+- Renamed the home navigation buttons to Messages, Books, and Reviews.
+- Arranged the vulnerable forms above the secure forms in the combined UI, matching the assignment prototype.
+- Hidden initial book results until a search is submitted.
 
 ## [1.4.0] - 18-12-2026
 

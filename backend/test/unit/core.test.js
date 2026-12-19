@@ -8,6 +8,7 @@ const {
   parsePaginationValue,
 } = require("../../src/app");
 const { getConfig, parsePort } = require("../../src/config");
+const { generateTotp, verifyTotp } = require("../../src/totp");
 const { validateBody } = require("../../src/validation");
 
 test("secure book filters use parameter placeholders", () => {
@@ -18,11 +19,44 @@ test("secure book filters use parameter placeholders", () => {
 });
 
 test("secure book filters ignore blank values and reject long values", () => {
-  assert.deepEqual(buildBookFilters({ title: "  " }), { clause: "", values: [] });
+  assert.deepEqual(buildBookFilters({ title: "  " }), {
+    clause: "",
+    values: [],
+    orderBy: "book_id DESC",
+  });
   assert.throws(
     () => buildBookFilters({ title: "x".repeat(129) }),
     /at most 128 characters/
   );
+});
+
+test("secure book filters support advanced search controls safely", () => {
+  const result = buildBookFilters({
+    searchFor: "Middle earth",
+    within: "keywords",
+    match: "all",
+    priceMin: "10",
+    priceMax: "25.50",
+    dateFrom: "1930-01-01",
+    dateTo: "1970-01-01",
+    sort: "price",
+  });
+
+  assert.match(result.clause, /keywords ILIKE \$1/);
+  assert.match(result.clause, /keywords ILIKE \$2/);
+  assert.match(result.clause, /price >= \$3/);
+  assert.match(result.clause, /price <= \$4/);
+  assert.match(result.clause, /book_date >= \$5/);
+  assert.match(result.clause, /book_date <= \$6/);
+  assert.deepEqual(result.values, ["%Middle%", "%earth%", 10, 25.5, "1930-01-01", "1970-01-01"]);
+  assert.equal(result.orderBy, "price ASC");
+});
+
+test("secure advanced book filters reject invalid values", () => {
+  assert.throws(() => buildBookFilters({ priceMin: "0 OR 1=1" }), /non-negative number/);
+  assert.throws(() => buildBookFilters({ dateFrom: "01-01-1930" }), /valid date/);
+  assert.throws(() => buildBookFilters({ within: "notes", searchFor: "text" }), /Invalid advanced/);
+  assert.throws(() => buildBookFilters({ sort: "book_id" }), /Invalid sort/);
 });
 
 test("vulnerable book filters build dynamic SQL and identify injection input", () => {
@@ -58,7 +92,10 @@ test("configuration validates the selected application variant and ports", () =>
   assert.equal(config.appVariant, "vulnerable");
   assert.equal(config.port, 3002);
   assert.equal(config.frontendOrigin, "http://localhost:5174");
-  assert.throws(() => getConfig({ ...process.env, APP_VARIANT: "other" }), /secure or vulnerable/);
+  assert.throws(
+    () => getConfig({ ...process.env, APP_VARIANT: "other" }),
+    /secure, vulnerable, or combined/
+  );
   assert.throws(() => parsePort("70000"), /valid TCP port/);
 });
 
@@ -82,4 +119,14 @@ test("body validation reports missing, wrong-type, blank, and long fields", () =
     username: "must be a string",
     message: "must not be blank",
   });
+});
+
+test("TOTP generates and verifies the seeded demonstration code", () => {
+  const secret = "JBSWY3DPEHPK3PXP";
+  const timestamp = 1_700_000_000_000;
+  const code = generateTotp(secret, timestamp);
+
+  assert.match(code, /^\d{6}$/);
+  assert.equal(verifyTotp(code, secret, timestamp), true);
+  assert.equal(verifyTotp("000000", secret, timestamp), false);
 });

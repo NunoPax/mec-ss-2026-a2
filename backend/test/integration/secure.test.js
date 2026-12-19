@@ -1,8 +1,25 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { SessionClient, assertStatus } = require("./client");
+const { generateTotp } = require("../../src/totp");
 
 const baseUrl = process.env.SECURE_BASE_URL || "http://localhost:3000";
+const demoTotpSecret = "JBSWY3DPEHPK3PXP";
+
+async function loginWithTwoFactor(client) {
+  const login = await client.json("/api/auth/login", "POST", {
+    username: "estudante",
+    password: "password123",
+  });
+  assertStatus(login, 200);
+  assert.equal(login.body.twoFactorRequired, true);
+
+  const verification = await client.json("/api/auth/2fa/verify", "POST", {
+    code: generateTotp(demoTotpSecret),
+  });
+  assertStatus(verification, 200);
+  assert.equal(verification.body.username, "estudante");
+}
 
 test("secure journey: authentication, messages, books, reviews, and logout", async () => {
   const client = new SessionClient(baseUrl);
@@ -10,12 +27,7 @@ test("secure journey: authentication, messages, books, reviews, and logout", asy
   assertStatus(health, 200);
   assert.equal(health.body.variant, "secure");
 
-  const login = await client.json("/api/auth/login", "POST", {
-    username: "estudante",
-    password: "password123",
-  });
-  assertStatus(login, 200);
-  assert.equal(login.body.username, "estudante");
+  await loginWithTwoFactor(client);
 
   const session = await client.json("/api/auth/me");
   assertStatus(session, 200);
@@ -43,6 +55,13 @@ test("secure journey: authentication, messages, books, reviews, and logout", asy
   assertStatus(books, 200);
   assert.ok(books.body.books.length > 0);
 
+  const advancedBooks = await client.json(
+    "/api/books/search?searchFor=Middle%20earth&within=keywords&match=all&priceMin=10&priceMax=25&sort=price"
+  );
+  assertStatus(advancedBooks, 200);
+  assert.ok(advancedBooks.body.books.length > 0);
+  assert.ok(advancedBooks.body.books.every((book) => Number(book.price) >= 10 && Number(book.price) <= 25));
+
   const options = await client.json("/api/books/options");
   assertStatus(options, 200);
   assert.ok(options.body.authors.includes("J. R. R. Tolkien"));
@@ -68,11 +87,7 @@ test("secure journey: authentication, messages, books, reviews, and logout", asy
 
 test("secure journey: CSRF, ownership, authorization, isolation, and rate limiting", async () => {
   const client = new SessionClient(baseUrl);
-  const login = await client.json("/api/auth/login", "POST", {
-    username: "estudante",
-    password: "password123",
-  });
-  assertStatus(login, 200);
+  await loginWithTwoFactor(client);
 
   const csrf = await client.json("/api/auth/csrf-token");
   assertStatus(csrf, 200);

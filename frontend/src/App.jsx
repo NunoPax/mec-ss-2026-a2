@@ -2,36 +2,40 @@ import { useEffect, useState } from "react";
 import {
   Link as RouterLink,
   Navigate,
-  Outlet,
   Route,
   Routes,
-  useLocation,
   useNavigate,
 } from "react-router-dom";
 import {
   Alert,
-  AppBar,
-  Autocomplete,
   Box,
   Button,
-  Breadcrumbs,
   Checkbox,
   Chip,
   CircularProgress,
   Container,
   Divider,
   FormControlLabel,
-  Link,
   List,
   ListItem,
   ListItemText,
   TextField,
-  Toolbar,
   Typography,
 } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
-import { API_BASE_URL, isVulnerableVariant } from "./config";
-import { login as loginUser, logoutSession, restoreSession } from "./store/authSlice";
+import { isCombinedVariant, isVulnerableVariant } from "./config";
+import { restoreSession } from "./store/authSlice";
+import {
+  CombinedLoginPage,
+  LoginPage,
+  VulnerableLoginPage,
+} from "./components/auth/LoginPages";
+import { ComparisonPage } from "./components/comparison/ComparisonPage";
+import { ProtectedLayout } from "./components/layout/ProtectedLayout";
+import { CombinedMessagesPage } from "./components/messages/CombinedMessagesPage";
+import { VulnerableAdministrationPage } from "./components/admin/VulnerableAdministrationPage";
+import { AdministrationPage } from "./components/admin/AdministrationPage";
+import { BookSearchFields } from "./components/books/BookSearchFields";
 import { fetchBookOptions, searchBooks } from "./store/booksSlice";
 import { createMessage, fetchMessages } from "./store/messagesSlice";
 import {
@@ -52,220 +56,10 @@ import {
   securityProgressKey,
 } from "./securityChallenges";
 
-function LoginPage() {
-  const navigate = useNavigate();
-  const dispatch = useDispatch();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [success, setSuccess] = useState("");
-  const { error, status } = useSelector((state) => state.auth);
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    setSuccess("");
-    const result = await dispatch(loginUser({ username, password }));
-
-    if (loginUser.fulfilled.match(result)) {
-      setSuccess(`Signed in as ${result.payload.username}`);
-    }
-  }
-
-  return (
-    <Container maxWidth="xs">
-      <Box component="form" onSubmit={handleSubmit} sx={{ mt: 8, display: "grid", gap: 2 }}>
-        <Typography component="h1" variant="h4" gutterBottom>
-          Secure sign in
-        </Typography>
-        {error && <Alert severity="error">{error}</Alert>}
-        {success && <Alert severity="success">{success}</Alert>}
-        <TextField
-          label="Username"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          autoComplete="username"
-          required
-          fullWidth
-        />
-        <TextField
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="current-password"
-          required
-          fullWidth
-        />
-        <Button type="submit" variant="contained" disabled={status === "loading"}>
-          {status === "loading" ? <CircularProgress size={24} color="inherit" /> : "Sign in"}
-        </Button>
-        {success && (
-          <Button onClick={() => navigate("/home", { replace: true })} variant="outlined">
-            Continue to app
-          </Button>
-        )}
-      </Box>
-    </Container>
-  );
-}
-
-function VulnerableLoginPage() {
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    setError("");
-    setSuccess("");
-
-    const response = await fetch("/api/vulnerable/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        username,
-        password,
-        redirect: new URLSearchParams(location.search).get("redirect"),
-      }),
-    });
-    const data = await response.json();
-
-    if (!response.ok) {
-      data.error?.details?.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
-        markSecurityChallengeUsed(challenge.id);
-      });
-      setError(data.error?.message || "Invalid username or password");
-      return;
-    }
-
-    data.challenges?.filter((challenge) => challenge.solved).forEach((challenge) => {
-      markSecurityChallengeUsed(challenge.id);
-    });
-
-    await dispatch(restoreSession());
-
-    if (data.redirect) {
-      markSecurityChallengeUsed("V-10");
-      window.location.assign(data.redirect);
-      return;
-    }
-
-    setSuccess(`Signed in as ${data.username}`);
-  }
-
-  return (
-    <Container maxWidth="xs">
-      <Box component="form" onSubmit={handleSubmit} sx={{ mt: 8, display: "grid", gap: 2 }}>
-        <Typography component="h1" variant="h4" gutterBottom>
-          Vulnerable sign in
-        </Typography>
-        {error && <Alert severity="error">{error}</Alert>}
-        {success && <Alert severity="success">{success}</Alert>}
-        <TextField
-          label="Username"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          autoComplete="username"
-          required
-          fullWidth
-        />
-        <TextField
-          label="Password"
-          type="text"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="current-password"
-          required
-          fullWidth
-        />
-        <Button type="submit" variant="contained">
-          Sign in
-        </Button>
-        {success && (
-          <Button onClick={() => navigate("/home")} variant="outlined">
-            Continue to app
-          </Button>
-        )}
-      </Box>
-    </Container>
-  );
-}
-
-function AppHeader() {
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { user } = useSelector((state) => state.auth);
-  const currentPage = {
-    "/messages": "Messages",
-    "/vulnerable/messages": "Messages",
-    "/vulnerable/messages/idor": "Message Access",
-    "/books": "Books",
-    "/vulnerable/books": "Books",
-    "/vulnerable/admin": "Administration",
-    "/reviews": "Book Reviews",
-    "/vulnerable/reviews": "Book Reviews",
-    "/security": "Security",
-  }[location.pathname];
-
-  async function handleLogout() {
-    await dispatch(logoutSession());
-    navigate("/login", { replace: true });
-  }
-
-  return (
-    <>
-      <AppBar position="static" elevation={0} sx={{ backgroundColor: "#0b1f3a", color: "#ffffff" }}>
-        <Toolbar>
-          <Typography component="div" sx={{ flexGrow: 1, fontWeight: 600 }}>
-            Magnifique App
-          </Typography>
-          <Typography component="div" sx={{ mr: 2 }}>
-            Signed in as: {user.username}
-          </Typography>
-          <Button color="inherit" onClick={handleLogout}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
-      <Box sx={{ px: 2, py: 2 }}>
-        <Breadcrumbs aria-label="breadcrumb">
-          <Link component={RouterLink} underline="hover" color="inherit" to="/home">
-            Home
-          </Link>
-          {currentPage && <Typography color="text.primary">{currentPage}</Typography>}
-        </Breadcrumbs>
-      </Box>
-    </>
-  );
-}
-
-function ProtectedLayout() {
-  const { user, status } = useSelector((state) => state.auth);
-
-  if (status === "loading") {
-    return <CircularProgress sx={{ m: 4 }} />;
-  }
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  return (
-    <>
-      <AppHeader />
-      <Outlet />
-    </>
-  );
-}
-
 function HomePage() {
   const navigate = useNavigate();
-  const { user } = useSelector((state) => state.auth);
+  const { user, loginVariant } = useSelector((state) => state.auth);
+  const administrationPath = loginVariant === "vulnerable" ? "/vulnerable/admin" : "/admin";
 
   return (
     <Container maxWidth="md" sx={{ minHeight: "100vh", py: 6 }}>
@@ -273,7 +67,11 @@ function HomePage() {
         Welcome, {user.username}
       </Typography>
       <Typography color="text.secondary" sx={{ mb: 3 }}>
-        {isVulnerableVariant ? "Vulnerable variant" : "Secure variant"}
+        {isVulnerableVariant
+          ? "Vulnerable variant"
+          : isCombinedVariant
+            ? "Secure and vulnerable versions"
+            : "Secure variant"}
       </Typography>
       {isVulnerableVariant ? (
         <>
@@ -290,6 +88,21 @@ function HomePage() {
             Administration
           </Button>
         </>
+      ) : isCombinedVariant ? (
+        <>
+          <Button onClick={() => navigate("/messages")} variant="contained" sx={{ mr: 2 }}>
+            Messages
+          </Button>
+          <Button onClick={() => navigate("/books")} variant="contained" sx={{ mr: 2 }}>
+            Books
+          </Button>
+          <Button onClick={() => navigate("/reviews")} variant="contained" sx={{ mr: 2 }}>
+            Reviews
+          </Button>
+          <Button onClick={() => navigate(administrationPath)} variant="contained" sx={{ mr: 2 }}>
+            Administration
+          </Button>
+        </>
       ) : (
         <>
           <Button onClick={() => navigate("/messages")} variant="contained" sx={{ mr: 2 }}>
@@ -302,11 +115,6 @@ function HomePage() {
             Reviews
           </Button>
         </>
-      )}
-      {!isVulnerableVariant && (
-        <Button onClick={() => navigate("/security")} variant="contained">
-          Security
-        </Button>
       )}
     </Container>
   );
@@ -499,7 +307,7 @@ function VulnerableMessageAccessPage() {
   );
 }
 
-function BooksPage() {
+function BooksPage({ formLabel = "" }) {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
   const { items, total, options, status, error } = useSelector((state) => state.books);
@@ -508,17 +316,28 @@ function BooksPage() {
     authors: "",
     category: "",
     keywords: "",
+    priceMin: "",
+    priceMax: "",
+    searchFor: "",
+    within: "anywhere",
+    match: "any",
+    dateFrom: "",
+    dateTo: "",
+    limit: "10",
+    sort: "relevance",
+    showSummaries: false,
   });
+  const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
     if (user) {
       dispatch(fetchBookOptions());
-      dispatch(searchBooks({}));
     }
   }, [dispatch, user]);
 
   function handleSubmit(event) {
     event.preventDefault();
+    setHasSearched(true);
     dispatch(searchBooks(filters));
   }
 
@@ -527,65 +346,47 @@ function BooksPage() {
       <Typography component="h1" variant="h4" gutterBottom>
         Book search
       </Typography>
+      {formLabel && <Typography variant="h6" gutterBottom>{formLabel}</Typography>}
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
-        <Autocomplete
-          freeSolo
-          options={options.titles}
-          inputValue={filters.title}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, title: value }))}
-          renderInput={(params) => <TextField {...params} label="Title" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.authors}
-          inputValue={filters.authors}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, authors: value }))}
-          renderInput={(params) => <TextField {...params} label="Author" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.categories}
-          inputValue={filters.category}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, category: value }))}
-          renderInput={(params) => <TextField {...params} label="Category" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.keywords}
-          inputValue={filters.keywords}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, keywords: value }))}
-          renderInput={(params) => <TextField {...params} label="Keywords" />}
-        />
+        <BookSearchFields filters={filters} setFilters={setFilters} options={options} />
         <Button type="submit" variant="contained" disabled={status === "loading"}>
           {status === "loading" ? <CircularProgress size={24} color="inherit" /> : "Search"}
         </Button>
       </Box>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
-        {total} result{total === 1 ? "" : "s"}
-      </Typography>
-      {status === "loading" ? (
-        <CircularProgress />
-      ) : (
-        <List>
-          {items.map((book) => (
-            <Box key={book.book_id}>
-              <ListItem alignItems="flex-start">
-                <ListItemText
-                  primary={book.title}
-                  secondary={`${book.authors} · ${book.category} · €${book.price}`}
-                />
-              </ListItem>
-              <Divider />
-            </Box>
-          ))}
-        </List>
+      {hasSearched && (
+        <>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            {total} result{total === 1 ? "" : "s"}
+          </Typography>
+          {status === "loading" ? (
+            <CircularProgress />
+          ) : (
+            <List>
+              {items.map((book) => (
+                <Box key={book.book_id}>
+                  <ListItem alignItems="flex-start">
+                    <ListItemText
+                      primary={book.title}
+                      secondary={
+                        filters.showSummaries && book.description
+                          ? `${book.authors} · ${book.category} · €${book.price} · ${book.description}`
+                          : `${book.authors} · ${book.category} · €${book.price}`
+                      }
+                    />
+                  </ListItem>
+                  <Divider />
+                </Box>
+              ))}
+            </List>
+          )}
+        </>
       )}
     </Container>
   );
 }
 
-function VulnerableBooksPage() {
+function VulnerableBooksPage({ formLabel = "" }) {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
   const { options } = useSelector((state) => state.books);
@@ -595,7 +396,18 @@ function VulnerableBooksPage() {
     authors: "",
     category: "",
     keywords: "",
+    priceMin: "",
+    priceMax: "",
+    searchFor: "",
+    within: "anywhere",
+    match: "any",
+    dateFrom: "",
+    dateTo: "",
+    limit: "10",
+    sort: "relevance",
+    showSummaries: false,
   });
+  const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
     window.__magnifiqueMarkV07 = () => markSecurityChallengeUsed("V-07");
@@ -608,12 +420,12 @@ function VulnerableBooksPage() {
   useEffect(() => {
     if (user) {
       dispatch(fetchBookOptions());
-      dispatch(searchVulnerableBooks({}));
     }
   }, [dispatch, user]);
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setHasSearched(true);
     const result = await dispatch(searchVulnerableBooks(filters));
 
     if (searchVulnerableBooks.fulfilled.match(result)) {
@@ -628,112 +440,55 @@ function VulnerableBooksPage() {
       <Typography component="h1" variant="h4" gutterBottom>
         Book search
       </Typography>
+      {formLabel && <Typography variant="h6" gutterBottom>{formLabel}</Typography>}
       <Box component="form" onSubmit={handleSubmit} sx={{ display: "grid", gap: 2, mb: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
-        <Autocomplete
-          freeSolo
-          options={options.titles}
-          inputValue={filters.title}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, title: value }))}
-          renderInput={(params) => <TextField {...params} label="Title" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.authors}
-          inputValue={filters.authors}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, authors: value }))}
-          renderInput={(params) => <TextField {...params} label="Author" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.categories}
-          inputValue={filters.category}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, category: value }))}
-          renderInput={(params) => <TextField {...params} label="Category" />}
-        />
-        <Autocomplete
-          freeSolo
-          options={options.keywords}
-          inputValue={filters.keywords}
-          onInputChange={(_event, value) => setFilters((current) => ({ ...current, keywords: value }))}
-          renderInput={(params) => <TextField {...params} label="Keywords" />}
-        />
+        <BookSearchFields filters={filters} setFilters={setFilters} options={options} />
         <Button type="submit" variant="contained" disabled={status === "loading"}>
           {status === "loading" ? <CircularProgress size={24} color="inherit" /> : "Search"}
         </Button>
       </Box>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
-        {total} result{total === 1 ? "" : "s"}
-      </Typography>
-      {reflectedTerm && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          <Box
-            component="span"
-            dangerouslySetInnerHTML={{ __html: `Reflected search: ${reflectedTerm}` }}
-          />
-        </Alert>
-      )}
-      {status === "loading" ? (
-        <CircularProgress />
-      ) : (
-        <List>
-          {items.map((book) => (
-            <Box key={book.book_id}>
-              <ListItem alignItems="flex-start">
-                <ListItemText
-                  primary={book.title}
-                  secondary={`${book.authors} · ${book.category} · €${book.price}`}
-                />
-              </ListItem>
-              <Divider />
-            </Box>
-          ))}
-        </List>
+      {hasSearched && (
+        <>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            {total} result{total === 1 ? "" : "s"}
+          </Typography>
+          {reflectedTerm && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <Box
+                component="span"
+                dangerouslySetInnerHTML={{ __html: `Reflected search: ${reflectedTerm}` }}
+              />
+            </Alert>
+          )}
+          {status === "loading" ? (
+            <CircularProgress />
+          ) : (
+            <List>
+              {items.map((book) => (
+                <Box key={book.book_id}>
+                  <ListItem alignItems="flex-start">
+                    <ListItemText
+                      primary={book.title}
+                      secondary={
+                        filters.showSummaries && book.description
+                          ? `${book.authors} · ${book.category} · €${book.price} · ${book.description}`
+                          : `${book.authors} · ${book.category} · €${book.price}`
+                      }
+                    />
+                  </ListItem>
+                  <Divider />
+                </Box>
+              ))}
+            </List>
+          )}
+        </>
       )}
     </Container>
   );
 }
 
-function VulnerableAdministrationPage() {
-  const [status, setStatus] = useState("idle");
-  const [message, setMessage] = useState("");
-
-  async function loadAdministration() {
-    setStatus("loading");
-    const response = await fetch(`${API_BASE_URL}/vulnerable/admin`, {
-      credentials: "include",
-    });
-    const body = await response.json();
-
-    if (!response.ok) {
-      setStatus("failed");
-      setMessage(body.error?.message || "Unable to load administration");
-      return;
-    }
-
-    markSecurityChallengeUsed("V-08");
-    setStatus("succeeded");
-    setMessage(body.message);
-  }
-
-  useEffect(() => {
-    loadAdministration();
-  }, []);
-
-  return (
-    <Container maxWidth="sm" sx={{ py: 6 }}>
-      <Typography component="h1" variant="h4" gutterBottom>
-        Administration
-      </Typography>
-      {status === "loading" ? <CircularProgress /> : <Alert severity={status === "failed" ? "error" : "success"}>{message}</Alert>}
-      <Button onClick={loadAdministration} variant="outlined" sx={{ mt: 2 }}>
-        Request administration area
-      </Button>
-    </Container>
-  );
-}
-
-function ReviewsPage() {
+function ReviewsPage({ vulnerable = isVulnerableVariant }) {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
   const { items, books, status, submitStatus, reportStatus, error } = useSelector(
@@ -747,16 +502,16 @@ function ReviewsPage() {
       return;
     }
 
-    dispatch(isVulnerableVariant ? fetchVulnerableReviewReport() : fetchReviews());
-  }, [dispatch, user]);
+    dispatch(vulnerable ? fetchVulnerableReviewReport() : fetchReviews());
+  }, [dispatch, user, vulnerable]);
 
   async function handleSubmit(event) {
     event.preventDefault();
-    const result = await dispatch(createReview({ bookId, review }));
+    const result = await dispatch(createReview({ bookId, review, vulnerable }));
 
     if (createReview.fulfilled.match(result)) {
       setReview("");
-      dispatch(isVulnerableVariant ? fetchVulnerableReviewReport() : fetchReviews());
+      dispatch(vulnerable ? fetchVulnerableReviewReport() : fetchReviews());
     }
   }
 
@@ -789,13 +544,13 @@ function ReviewsPage() {
           {submitStatus === "loading" ? <CircularProgress size={24} color="inherit" /> : "Save review"}
         </Button>
       </Box>
-      {isVulnerableVariant && reportStatus === "loading" ? (
+      {vulnerable && reportStatus === "loading" ? (
         <CircularProgress />
       ) : status === "loading" ? (
         <CircularProgress />
       ) : (
         <>
-          {isVulnerableVariant && (
+          {vulnerable && (
             <Typography variant="h6" gutterBottom>
               Books returned by the review report: {books.length}
             </Typography>
@@ -872,7 +627,7 @@ function SecurityPage() {
                   label={<Chip label={isUsed ? "Used" : "Planned"} color={isUsed ? "success" : "default"} />}
                 />
               </ListItem>
-              {isVulnerableVariant && challenge.path && (
+      {(isVulnerableVariant || isCombinedVariant) && challenge.path && (
                 <Button component={RouterLink} to={challenge.path} size="small">
                   Open exercise
                 </Button>
@@ -900,11 +655,15 @@ function App() {
       />
       {isVulnerableVariant ? (
         <Route path="/vulnerable/login" element={<VulnerableLoginPage />} />
+      ) : isCombinedVariant ? (
+        <Route path="/login" element={<CombinedLoginPage />} />
       ) : (
         <Route path="/login" element={<LoginPage />} />
       )}
+      <Route path="/security" element={<SecurityPage />} />
       <Route element={<ProtectedLayout />}>
         <Route path="/home" element={<HomePage />} />
+        <Route path="/admin" element={<AdministrationPage />} />
         {isVulnerableVariant ? (
           <>
             <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
@@ -913,6 +672,32 @@ function App() {
             <Route path="/vulnerable/admin" element={<VulnerableAdministrationPage />} />
             <Route path="/vulnerable/reviews" element={<ReviewsPage />} />
           </>
+        ) : isCombinedVariant ? (
+          <>
+            <Route
+              path="/messages"
+              element={<CombinedMessagesPage />}
+            />
+            <Route
+              path="/books"
+              element={
+                <ComparisonPage
+                  layout="side-by-side"
+                  vulnerable={<VulnerableBooksPage formLabel="Vulnerable form" />}
+                  secure={<BooksPage formLabel="Correct form" />}
+                />
+              }
+            />
+            <Route
+              path="/reviews"
+              element={<ComparisonPage vulnerable={<ReviewsPage vulnerable />} secure={<ReviewsPage />} />}
+            />
+            <Route path="/vulnerable/messages" element={<VulnerableMessagesPage />} />
+            <Route path="/vulnerable/messages/idor" element={<VulnerableMessageAccessPage />} />
+            <Route path="/vulnerable/books" element={<VulnerableBooksPage />} />
+            <Route path="/vulnerable/admin" element={<VulnerableAdministrationPage />} />
+            <Route path="/vulnerable/reviews" element={<ReviewsPage vulnerable />} />
+          </>
         ) : (
           <>
             <Route path="/messages" element={<MessagesPage />} />
@@ -920,7 +705,6 @@ function App() {
             <Route path="/reviews" element={<ReviewsPage />} />
           </>
         )}
-        <Route path="/security" element={<SecurityPage />} />
       </Route>
       <Route
         path="*"

@@ -1,6 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { markSecurityChallengeUsed } from "../securityChallenges";
-import { API_BASE_URL, isVulnerableVariant, variantPath } from "../config";
+import { API_BASE_URL, isVulnerableVariant } from "../config";
 
 async function requestReviews(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -30,16 +30,16 @@ export const fetchReviews = createAsyncThunk(
 
 export const createReview = createAsyncThunk(
   "reviews/createReview",
-  async ({ bookId, review }, { rejectWithValue }) => {
+  async ({ bookId, review, vulnerable = isVulnerableVariant }, { rejectWithValue }) => {
     try {
       const headers = { "Content-Type": "application/json" };
 
-      if (!isVulnerableVariant) {
+      if (!vulnerable) {
         const tokenBody = await requestReviews("/auth/csrf-token");
         headers["X-CSRF-Token"] = tokenBody.token;
       }
 
-      return await requestReviews(variantPath("/reviews", "/vulnerable/reviews"), {
+      return await requestReviews(vulnerable ? "/vulnerable/reviews" : "/reviews", {
         method: "POST",
         headers,
         body: JSON.stringify({ bookId, review }),
